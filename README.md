@@ -99,6 +99,7 @@ This is the Rust language implementation of [LangChain](https://github.com/langc
   - [x] [Keenable web search (no API key needed)](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/keenable_search.rs)
   - [x] [SpecStream web search with page passages](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/specstream_search.rs)
   - [x] [SearchApi Google search](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/searchapi_search.rs)
+  - [x] [upAPI web search](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/upapi_search.rs)
   - [x] [Wolfram/Math](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/wolfram_tool.rs)
   - [x] Command line
   - [x] [Text2Speech](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/speech2text_openai.rs)
