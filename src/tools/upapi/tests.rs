@@ -111,6 +111,23 @@ async fn rate_limit_reports_retry_after() {
 }
 
 #[tokio::test]
+async fn unavailable_reports_retry_after() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/web-search.post")
+        .with_status(503)
+        .with_header("retry-after", "5")
+        .with_body("search unavailable")
+        .create_async()
+        .await;
+
+    let err = tool(&server).search("rust").await.unwrap_err().to_string();
+    assert!(err.contains("503"), "{err}");
+    assert!(err.contains("retry after 5s"), "{err}");
+    assert!(err.contains("search unavailable"), "{err}");
+}
+
+#[tokio::test]
 async fn missing_key_fails_before_any_request() {
     let err = UpapiSearch::new()
         .with_api_key("")

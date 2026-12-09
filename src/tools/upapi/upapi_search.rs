@@ -109,6 +109,9 @@ impl UpapiSearch {
     }
 
     /// Runs one search.
+    ///
+    /// A failed call returns the status, the start of the response body and, when the
+    /// server sent `Retry-After`, how long it asks you to wait (a 429 or a 503).
     pub async fn search(&self, query: &str) -> Result<Vec<UpapiResult>, Box<dyn Error>> {
         if query.trim().is_empty() {
             return Err("query cannot be empty".into());
