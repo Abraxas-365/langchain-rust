@@ -1,3 +1,14 @@
+//! Store documents and search for similar text with [`VectorStore`].
+//!
+//! Configure the store with an [`Embedder`](crate::embedding::Embedder) to
+//! convert documents and queries into vectors. Use the same embedding model
+//! for indexing and search.
+//!
+//! Enable the Cargo feature for your backend, such as `postgres` for pgvector
+//! or `qdrant` for Qdrant. The `vector_store_*` examples show how to connect
+//! to each backend, including [PostgreSQL](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/vector_store_postgres.rs)
+//! and [Qdrant](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/vector_store_qdrant.rs).
+
 mod options;
 
 #[cfg(feature = "postgres")]

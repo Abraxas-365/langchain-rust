@@ -15,6 +15,12 @@
 
 This is the Rust language implementation of [LangChain](https://github.com/langchain-ai/langchain).
 
+## Documentation
+
+- [API reference](https://docs.rs/langchain-rust/latest/langchain_rust/)
+- [Runnable examples](https://github.com/Abraxas-365/langchain-rust/tree/main/examples)
+- [Tracing example](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/tracing.rs) for debugging agent runs with `RUST_LOG=langchain_rust=info`
+
 ## Current Features
 
 - LLMs
