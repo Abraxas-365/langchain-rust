@@ -37,6 +37,11 @@ pub use exa::*;
 mod context;
 pub use context::*;
 
+#[cfg(feature = "parallel-search")]
+mod parallel_search;
+#[cfg(feature = "parallel-search")]
+pub use parallel_search::ParallelSearch;
+
 mod firecrawl;
 pub use firecrawl::*;
 

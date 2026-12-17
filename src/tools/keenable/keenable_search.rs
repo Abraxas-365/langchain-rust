@@ -29,6 +29,10 @@ pub const KEENABLE_API_BASE: &str = "https://api.keenable.ai";
 pub const DEFAULT_KEENABLE_MAX_RESULTS: u32 = 5;
 /// Sent as `X-Keenable-Title` on keyless calls unless overridden.
 pub const DEFAULT_KEENABLE_APP_TITLE: &str = "langchain-rust";
+const MAX_OBJECTIVE_CHARS: usize = 1000;
+
+/// The model-facing description of the optional `objective` argument.
+const OBJECTIVE_DESCRIPTION: &str = "Strongly encouraged: always fill this in. Write 2-3 natural sentences, with no field labels and no line breaks, that cover: the facts, figures, dates or names a useful page would state (only ones you actually know; never guess); task context the query does not state (who, where, when, eligibility, date window); which kinds of sources count or must be excluded; what is already established from earlier steps; and what is still unknown. Do not paste the conversation. At most 1,000 characters.";
 const MAX_RESULTS: u32 = 50;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_ERROR_BODY_CHARS: usize = 500;
@@ -124,10 +128,25 @@ impl KeenableSearch {
 
     /// Runs one search.
     pub async fn search(&self, query: &str) -> Result<Vec<KeenableResult>, Box<dyn Error>> {
+        self.search_with_objective(query, None).await
+    }
+
+    /// Runs one search with an optional objective: one to three sentences on what the
+    /// caller is trying to achieve, which Keenable's rerankers use with the query. It is
+    /// trimmed, cut at 1000 characters and left out of the request when blank.
+    pub async fn search_with_objective(
+        &self,
+        query: &str,
+        objective: Option<&str>,
+    ) -> Result<Vec<KeenableResult>, Box<dyn Error>> {
         if query.trim().is_empty() {
             return Err("query cannot be empty".into());
         }
-        let body = json!({ "query": query, "max_results": self.max_results });
+        let mut body = json!({ "query": query, "max_results": self.max_results });
+        if let Some(objective) = non_empty(objective) {
+            let objective: String = objective.chars().take(MAX_OBJECTIVE_CHARS).collect();
+            body["objective"] = Value::String(objective.trim().to_string());
+        }
         let request = match &self.api_key {
             Some(key) => self
                 .client
@@ -200,6 +219,10 @@ impl Tool for KeenableSearch {
                 "query": {
                     "type": "string",
                     "description": "The web search query"
+                },
+                "objective": {
+                    "type": "string",
+                    "description": OBJECTIVE_DESCRIPTION
                 }
             },
             "required": ["query"]
@@ -224,7 +247,11 @@ impl Tool for KeenableSearch {
                 .ok_or("expected a string or an object with a `query` field")?,
             _ => return Err("expected a string or an object with a `query` field".into()),
         };
-        let results = self.search(query).await?;
+        let objective = match &input {
+            Value::Object(map) => map.get("objective").and_then(Value::as_str),
+            _ => None,
+        };
+        let results = self.search_with_objective(query, objective).await?;
         if results.is_empty() {
             return Ok(format!("No results found for query: {query}"));
         }
