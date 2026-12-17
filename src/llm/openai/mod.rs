@@ -105,26 +105,19 @@ impl<C: Config + Clone + Send + Sync + 'static> OpenAI<C> {
         match &self.options.streaming_func {
             Some(func) => {
                 let mut stream = client.chat().create_stream(request).await?;
-                let mut generate_result = GenerateResult::default();
+                // Same accumulator as generate_stream, so tool calls survive here too.
+                let mut acc = StreamAccumulator::default();
                 while let Some(result) = stream.next().await {
                     match result {
                         Ok(response) => {
-                            if let Some(usage) = response.usage {
-                                generate_result.tokens = Some(token_usage(&usage));
-                            }
                             for chat_choice in response.choices.iter() {
                                 let chat_choice: ChatChoiceStream = chat_choice.clone();
-                                {
-                                    let mut func = func.lock().await;
-                                    let _ = func(
-                                        serde_json::to_string(&chat_choice).unwrap_or("".into()),
-                                    )
-                                    .await;
-                                }
-                                if let Some(content) = chat_choice.delta.content {
-                                    generate_result.generation.push_str(&content);
-                                }
+                                let mut func = func.lock().await;
+                                let _ =
+                                    func(serde_json::to_string(&chat_choice).unwrap_or("".into()))
+                                        .await;
                             }
+                            acc.push(response);
                         }
                         Err(err) => {
                             // Used to be printed and dropped, returning a truncated answer.
@@ -132,7 +125,7 @@ impl<C: Config + Clone + Send + Sync + 'static> OpenAI<C> {
                         }
                     }
                 }
-                Ok(generate_result)
+                Ok(acc.finish())
             }
             None => {
                 let response = client.chat().create(request).await?;
