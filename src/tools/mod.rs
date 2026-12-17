@@ -34,6 +34,9 @@ pub use perplexity::*;
 mod exa;
 pub use exa::*;
 
+mod context;
+pub use context::*;
+
 #[cfg(feature = "parallel-search")]
 mod parallel_search;
 #[cfg(feature = "parallel-search")]
