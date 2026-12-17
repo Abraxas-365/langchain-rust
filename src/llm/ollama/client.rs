@@ -170,9 +170,12 @@ fn to_ollama_tool_calls(message: &Message) -> Vec<ToolCall> {
         .parse_tool_calls()
         .into_iter()
         .map(|c| ToolCall {
+            // Left unset so the request matches what Ollama returned (it sends no ids).
+            id: None,
             function: ToolCallFunction {
                 arguments: c.arguments_value(),
                 name: c.name,
+                index: None,
             },
         })
         .collect()
@@ -774,6 +777,44 @@ mod tests {
         let result = off.generate(&question).await.unwrap();
         assert!(result.thinking.is_empty(), "{:?}", result.thinking);
         assert!(result.generation.contains("9.8"), "{}", result.generation);
+    }
+
+    /// The full tool loop against a real Ollama: the model asks for a tool, the call goes
+    /// back as history (with the `tool` result), and the model answers from it.
+    #[tokio::test]
+    #[ignore = "needs a local Ollama with a tool-calling model; set OLLAMA_MODEL (e.g. qwen3:14b)"]
+    async fn live_ollama_tool_round_trip() {
+        let model = std::env::var("OLLAMA_MODEL").unwrap_or_else(|_| "qwen3:14b".into());
+        let llm = Ollama::default()
+            .with_model(&model)
+            .with_tools(vec![FunctionDefinition::new(
+                "weather",
+                "Current weather for a city",
+                serde_json::json!({
+                    "type": "object",
+                    "properties": {"city": {"type": "string"}},
+                    "required": ["city"]
+                }),
+            )]);
+        let question = Message::new_human_message("What's the weather in Lima? Use the tool.");
+
+        let first = llm.generate(&[question.clone()]).await.unwrap();
+        let call = first.tool_calls.first().expect("the model calls the tool");
+        assert_eq!(call.name, "weather");
+
+        let calls =
+            serde_json::from_str(&schemas::ToolCall::list_to_string(&first.tool_calls)).unwrap();
+        let answer = llm
+            .generate(&[
+                question,
+                Message::new_ai_message("").with_tool_calls(calls),
+                Message::new_tool_message("Sunny, 31 degrees Celsius", &call.id),
+            ])
+            .await
+            .unwrap();
+        println!("answer: {}", answer.generation);
+        assert!(answer.tool_calls.is_empty(), "{:?}", answer.tool_calls);
+        assert!(answer.generation.contains("31"), "{}", answer.generation);
     }
 
     #[test]
