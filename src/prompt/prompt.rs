@@ -36,6 +36,26 @@ impl FormatPrompter for PromptTemplate {
     }
 }
 
+impl PromptTemplate {
+    /// Length of the `key` placeholder at the start of `rest`, if there is one. Jinja2
+    /// placeholders may have spaces inside the braces (`{{ name }}`), as the macro docs show.
+    fn placeholder_len(&self, rest: &str, key: &str) -> Option<usize> {
+        let after = match self.format {
+            TemplateFormat::FString => rest
+                .strip_prefix('{')?
+                .strip_prefix(key)?
+                .strip_prefix('}')?,
+            TemplateFormat::Jinja2 => rest
+                .strip_prefix("{{")?
+                .trim_start()
+                .strip_prefix(key)?
+                .trim_start()
+                .strip_prefix("}}")?,
+        };
+        Some(rest.len() - after.len())
+    }
+}
+
 impl PromptFromatter for PromptTemplate {
     fn template(&self) -> String {
         self.template.clone()
@@ -58,10 +78,6 @@ impl PromptFromatter for PromptTemplate {
         let placeholders: Vec<(String, String)> = input_variables
             .into_iter()
             .map(|(key, value)| {
-                let key = match self.format {
-                    TemplateFormat::FString => format!("{{{}}}", key),
-                    TemplateFormat::Jinja2 => format!("{{{{{}}}}}", key),
-                };
                 let value_str = match &value {
                     serde_json::Value::String(s) => s.clone(),
                     _ => value.to_string(),
@@ -74,11 +90,11 @@ impl PromptFromatter for PromptTemplate {
         while let Some(ch) = rest.chars().next() {
             match placeholders
                 .iter()
-                .find(|(key, _)| rest.starts_with(key.as_str()))
+                .find_map(|(key, value)| Some((value, self.placeholder_len(rest, key)?)))
             {
-                Some((key, value)) => {
+                Some((value, len)) => {
                     prompt.push_str(value);
-                    rest = &rest[key.len()..];
+                    rest = &rest[len..];
                 }
                 None => {
                     prompt.push(ch);
@@ -304,5 +320,20 @@ mod substitution_tests {
                 assert_eq!(out, format!("{question} SECRET"));
             }
         }
+    }
+
+    // The `template_jinja2!` docs use `{{ name }}`; it must be filled like `{{name}}`.
+    #[test]
+    fn jinja2_placeholders_accept_inner_spaces() {
+        let prompt = PromptTemplate::new(
+            "Hello {{ name }}, {{name}}, {{  other\t}} and {{ names }}".to_string(),
+            vec!["name".into(), "other".into()],
+            TemplateFormat::Jinja2,
+        );
+        let out = prompt
+            .format(crate::prompt_args! {"name" => "world", "other" => 7})
+            .unwrap();
+        // `{{ names }}` is not a known variable and stays as written.
+        assert_eq!(out, "Hello world, world, 7 and {{ names }}");
     }
 }
