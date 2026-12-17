@@ -51,5 +51,8 @@ pub use keenable::*;
 mod specstream;
 pub use specstream::*;
 
+mod searchapi;
+pub use searchapi::*;
+
 mod calculator;
 pub use calculator::{evaluate_expression, format_number, Calculator, CalculatorError};
