@@ -30,6 +30,10 @@ regex = "1.11"
 # Its `log` feature forwards events to `log` when no tracing subscriber is set (env_logger keeps working).
 tracing = { version = "0.1.41", features = ["log"] }
 reqwest-eventsource = "0.6.0"
+rmcp = { version = "3.11", optional = true, default-features = false, features = [
+    "client",
+    "transport-streamable-http-client-reqwest",
+] }
 async-openai = { version = "0.42", default-features = false, features = [
     "native-tls",
     "chat-completion",
@@ -99,7 +103,7 @@ tree-sitter-scala = { version = "0.26", optional = true }
 tree-sitter-typescript = { version = "0.23", optional = true }
 qdrant-client = { version = "1.19", optional = true }
 mongodb = { version = "3.5", optional = true }
-ollama-rs = { version = "0.3.6", optional = true, features = ["stream"] }
+ollama-rs = { version = "0.3.7", optional = true, features = ["stream"] }
 mistralai-client = { version = "0.14.0", optional = true }
 redis = { version = "1.7", optional = true, default-features = false, features = [
     "tokio-comp",
@@ -118,6 +122,7 @@ lopdf = ["dep:lopdf"]
 pdf-extract = ["dep:pdf-extract"]
 ollama = ["ollama-rs"]
 opensearch = ["dep:opensearch", "dep:aws-config"]
+parallel-search = ["dep:rmcp"]
 postgres = ["pgvector", "sqlx", "uuid"]
 mariadb = ["sqlx", "sqlx/mysql", "uuid"]
 qdrant = ["qdrant-client", "uuid"]

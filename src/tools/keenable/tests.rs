@@ -138,3 +138,76 @@ async fn live_keyless_search() {
     assert!(!results.is_empty());
     assert!(results.iter().all(|r| r.url.starts_with("http")));
 }
+
+#[tokio::test]
+async fn objective_is_sent_only_when_given() {
+    let mut server = mockito::Server::new_async().await;
+    let plain = server
+        .mock("POST", "/v1/search/public")
+        .match_body(Matcher::Json(json!({"query": "tokio", "max_results": 5})))
+        .with_header("content-type", "application/json")
+        .with_body(json!({"results": []}).to_string())
+        .expect(3)
+        .create_async()
+        .await;
+    let tool = keyless(&server);
+    tool.run(json!({"query": "tokio"})).await.unwrap();
+    tool.run(json!({"query": "tokio", "objective": ""}))
+        .await
+        .unwrap();
+    tool.run(json!({"query": "tokio", "objective": "  \n "}))
+        .await
+        .unwrap();
+    plain.assert_async().await;
+    plain.remove_async().await;
+
+    let with_objective = server
+        .mock("POST", "/v1/search/public")
+        .match_body(Matcher::Json(json!({
+            "query": "tokio",
+            "max_results": 5,
+            "objective": "Find the 2026 release notes of tokio."
+        })))
+        .with_header("content-type", "application/json")
+        .with_body(json!({"results": []}).to_string())
+        .create_async()
+        .await;
+    tool.run(json!({"query": "tokio", "objective": "  Find the 2026 release notes of tokio.  "}))
+        .await
+        .unwrap();
+    with_objective.assert_async().await;
+}
+
+#[tokio::test]
+async fn objective_is_cut_at_1000_characters() {
+    let mut server = mockito::Server::new_async().await;
+    let long = "é".repeat(1500);
+    let expected = "é".repeat(1000);
+    let mock = server
+        .mock("POST", "/v1/search/public")
+        .match_body(Matcher::Json(json!({
+            "query": "tokio",
+            "max_results": 5,
+            "objective": expected
+        })))
+        .with_header("content-type", "application/json")
+        .with_body(json!({"results": []}).to_string())
+        .create_async()
+        .await;
+    keyless(&server)
+        .search_with_objective("tokio", Some(&long))
+        .await
+        .unwrap();
+    mock.assert_async().await;
+}
+
+#[test]
+fn objective_is_an_optional_argument_of_this_tool_only() {
+    let parameters = KeenableSearch::new().parameters();
+    assert_eq!(parameters["required"], json!(["query"]));
+    assert_eq!(
+        parameters["properties"]["objective"]["description"],
+        OBJECTIVE_DESCRIPTION
+    );
+    assert!(OBJECTIVE_DESCRIPTION.ends_with("At most 1,000 characters."));
+}
