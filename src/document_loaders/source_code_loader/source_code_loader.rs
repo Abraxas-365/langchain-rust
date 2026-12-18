@@ -80,7 +80,12 @@ impl Loader for SourceCodeLoader {
                     let mut content = String::new();
                     file.read_to_string(&mut content).unwrap();
                     let language = get_language_by_filename(&filename);
-                    let mut parser = LanguageParser::from_language(language).with_parser_option(self.parser_option.clone());
+                    // The language comes from the file extension; keep the other options.
+                    let parser_option = LanguageParserOptions {
+                        language: language.clone(),
+                        ..self.parser_option.clone()
+                    };
+                    let mut parser = LanguageParser::from_language(language).with_parser_option(parser_option);
                     let docs = parser.parse_code(&content);
                     for doc in docs {
                         yield Ok(doc);
@@ -126,6 +131,32 @@ mod tests {
     use crate::document_loaders::{Language, LanguageContentTypes};
 
     use super::*;
+
+    #[tokio::test]
+    async fn file_loader_labels_documents_with_the_file_language() {
+        let dir = std::env::temp_dir().join(format!(
+            "source_code_loader_language_label_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.py"), "def f():\n    return 1\n").unwrap();
+
+        let documents = SourceCodeLoader::from_path(dir.to_str().unwrap().to_string())
+            .load()
+            .await
+            .unwrap()
+            .map(|x| x.unwrap())
+            .collect::<Vec<_>>()
+            .await;
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        assert_eq!(documents.len(), 1);
+        assert_eq!(
+            documents[0].metadata.get("language").unwrap(),
+            Language::Python.to_string().as_str()
+        );
+    }
 
     #[tokio::test]
     async fn test_sourse_code_loader() {
