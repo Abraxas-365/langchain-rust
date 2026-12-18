@@ -638,6 +638,31 @@ async fn generate_stream_rebuilds_tool_calls_from_deltas() {
 }
 
 #[tokio::test]
+async fn generate_stream_keeps_id_and_name_repeated_on_every_delta() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/chat/completions")
+        .with_header("content-type", "text/event-stream")
+        .with_body(sse(&[
+            tool_delta(0, Some("call_a"), Some("weather"), "{\"city\":"),
+            tool_delta(0, Some("call_a"), Some("weather"), "\"Lima\"}"),
+        ]))
+        .create_async()
+        .await;
+
+    let events = stream_events_from(&server).await;
+    let Some(Ok(LLMEvent::Done(result))) = events.into_iter().last() else {
+        panic!("stream did not finish")
+    };
+    let calls: Vec<_> = result
+        .tool_calls
+        .iter()
+        .map(|c| (c.id.as_str(), c.name.as_str(), c.arguments.as_str()))
+        .collect();
+    assert_eq!(calls, vec![("call_a", "weather", "{\"city\":\"Lima\"}")]);
+}
+
+#[tokio::test]
 async fn generate_stream_yields_http_errors_as_items() {
     let mut server = mockito::Server::new_async().await;
     server
