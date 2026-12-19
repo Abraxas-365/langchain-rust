@@ -223,13 +223,14 @@ impl PerplexitySearch {
             country: self.country.as_deref(),
             search_language_filter: &self.languages,
         };
-        let response = self
+        let mut request = self
             .client
             .post(format!("{}/search", self.base_url))
-            .bearer_auth(&self.api_key)
-            .json(&body)
-            .send()
-            .await?;
+            .bearer_auth(&self.api_key);
+        if self.base_url.to_ascii_lowercase().contains("api.perplexity.ai") {
+            request = request.header("X-Pplx-Integration", "langchain-rust");
+        }
+        let response = request.json(&body).send().await?;
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
