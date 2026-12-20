@@ -223,13 +223,18 @@ impl PerplexitySearch {
             country: self.country.as_deref(),
             search_language_filter: &self.languages,
         };
-        let response = self
+        let mut request = self
             .client
             .post(format!("{}/search", self.base_url))
-            .bearer_auth(&self.api_key)
-            .json(&body)
-            .send()
-            .await?;
+            .bearer_auth(&self.api_key);
+        if self
+            .base_url
+            .to_ascii_lowercase()
+            .contains("api.perplexity.ai")
+        {
+            request = request.header("X-Pplx-Integration", "langchain-rust");
+        }
+        let response = request.json(&body).send().await?;
         let status = response.status();
         if !status.is_success() {
             let text = response.text().await.unwrap_or_default();
@@ -370,6 +375,8 @@ mod tests {
             .mock("POST", "/search")
             .match_header("authorization", "Bearer test-key")
             .match_header("content-type", "application/json")
+            // The integration header only goes to api.perplexity.ai, not to proxies.
+            .match_header("x-pplx-integration", Matcher::Missing)
             .match_body(Matcher::Json(
                 json!({"query": "rust 2024", "max_results": 5}),
             ))
