@@ -36,6 +36,26 @@ impl FormatPrompter for PromptTemplate {
     }
 }
 
+impl PromptTemplate {
+    /// Length of the `key` placeholder at the start of `rest`, if there is one. Jinja2
+    /// placeholders may have spaces inside the braces (`{{ name }}`), as the macro docs show.
+    fn placeholder_len(&self, rest: &str, key: &str) -> Option<usize> {
+        let after = match self.format {
+            TemplateFormat::FString => rest
+                .strip_prefix('{')?
+                .strip_prefix(key)?
+                .strip_prefix('}')?,
+            TemplateFormat::Jinja2 => rest
+                .strip_prefix("{{")?
+                .trim_start()
+                .strip_prefix(key)?
+                .trim_start()
+                .strip_prefix("}}")?,
+        };
+        Some(rest.len() - after.len())
+    }
+}
+
 impl PromptFromatter for PromptTemplate {
     fn template(&self) -> String {
         self.template.clone()
@@ -46,8 +66,6 @@ impl PromptFromatter for PromptTemplate {
     }
 
     fn format(&self, input_variables: PromptArgs) -> Result<String, PromptError> {
-        let mut prompt = self.template();
-
         // check if all variables are in the input variables
         for key in self.variables() {
             if !input_variables.contains_key(key.as_str()) {
@@ -55,16 +73,34 @@ impl PromptFromatter for PromptTemplate {
             }
         }
 
-        for (key, value) in input_variables {
-            let key = match self.format {
-                TemplateFormat::FString => format!("{{{}}}", key),
-                TemplateFormat::Jinja2 => format!("{{{{{}}}}}", key),
-            };
-            let value_str = match &value {
-                serde_json::Value::String(s) => s.clone(),
-                _ => value.to_string(),
-            };
-            prompt = prompt.replace(&key, &value_str);
+        // Substitute in a single pass over the template, so a value that happens to contain
+        // another placeholder (`{other}`) is never expanded again, whatever the map order.
+        let placeholders: Vec<(String, String)> = input_variables
+            .into_iter()
+            .map(|(key, value)| {
+                let value_str = match &value {
+                    serde_json::Value::String(s) => s.clone(),
+                    _ => value.to_string(),
+                };
+                (key, value_str)
+            })
+            .collect();
+        let mut prompt = String::with_capacity(self.template.len());
+        let mut rest = self.template.as_str();
+        while let Some(ch) = rest.chars().next() {
+            match placeholders
+                .iter()
+                .find_map(|(key, value)| Some((value, self.placeholder_len(rest, key)?)))
+            {
+                Some((value, len)) => {
+                    prompt.push_str(value);
+                    rest = &rest[len..];
+                }
+                None => {
+                    prompt.push(ch);
+                    rest = &rest[ch.len_utf8()..];
+                }
+            }
         }
 
         tracing::debug!("Formatted prompt: {}", prompt);
@@ -254,5 +290,50 @@ mod tests {
         // Format the Jinja2 chat template
         let formatted_jinja2 = jinja2_template.format(input_variables_jinja2).unwrap();
         assert_eq!(formatted_jinja2, "Jinja2 Chat: Bob says Hi, Alice!");
+    }
+}
+
+#[cfg(test)]
+mod substitution_tests {
+    use super::*;
+
+    #[test]
+    fn substituted_values_are_not_expanded_again() {
+        for format in [TemplateFormat::FString, TemplateFormat::Jinja2] {
+            let (template, open, close) = match format {
+                TemplateFormat::FString => ("{question} {context}", "{", "}"),
+                TemplateFormat::Jinja2 => ("{{question}} {{context}}", "{{", "}}"),
+            };
+            let prompt = PromptTemplate::new(
+                template.to_string(),
+                vec!["question".into(), "context".into()],
+                format,
+            );
+            let question = format!("what is {open}context{close}?");
+            // HashMap iteration order is random, so run enough times to hit both orders.
+            for _ in 0..50 {
+                let out = prompt
+                    .format(
+                        crate::prompt_args! {"question" => question.clone(), "context" => "SECRET"},
+                    )
+                    .unwrap();
+                assert_eq!(out, format!("{question} SECRET"));
+            }
+        }
+    }
+
+    // The `template_jinja2!` docs use `{{ name }}`; it must be filled like `{{name}}`.
+    #[test]
+    fn jinja2_placeholders_accept_inner_spaces() {
+        let prompt = PromptTemplate::new(
+            "Hello {{ name }}, {{name}}, {{  other\t}} and {{ names }}".to_string(),
+            vec!["name".into(), "other".into()],
+            TemplateFormat::Jinja2,
+        );
+        let out = prompt
+            .format(crate::prompt_args! {"name" => "world", "other" => 7})
+            .unwrap();
+        // `{{ names }}` is not a known variable and stays as written.
+        assert_eq!(out, "Hello world, world, 7 and {{ names }}");
     }
 }

@@ -462,6 +462,42 @@ async fn generate_with_streaming_func_collects_chunks() {
     assert_eq!(seen.lock().await.len(), 2);
 }
 
+#[tokio::test]
+async fn generate_with_streaming_func_returns_tool_calls() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/chat/completions")
+        .with_header("content-type", "text/event-stream")
+        .with_body(sse(&[
+            tool_delta(0, Some("call_a"), Some("weather"), ""),
+            tool_delta(0, None, None, "{\"city\":"),
+            tool_delta(0, None, None, "\"Lima\"}"),
+        ]))
+        .create_async()
+        .await;
+
+    let seen = std::sync::Arc::new(tokio::sync::Mutex::new(0usize));
+    let seen_c = seen.clone();
+    let llm =
+        llm_for(&server).with_options(CallOptions::new().with_streaming_func(move |_: String| {
+            let seen = seen_c.clone();
+            async move {
+                *seen.lock().await += 1;
+                Ok(())
+            }
+        }));
+    let result = llm
+        .generate(&[Message::new_human_message("hi")])
+        .await
+        .unwrap();
+    // The callback still sees every chunk; the result carries the rebuilt call.
+    assert_eq!(*seen.lock().await, 3);
+    assert_eq!(
+        result.tool_calls,
+        vec![ToolCall::new("call_a", "weather", "{\"city\":\"Lima\"}")]
+    );
+}
+
 // ---- generate_stream ----
 
 use crate::language_models::LLMEvent;
@@ -599,6 +635,31 @@ async fn generate_stream_rebuilds_tool_calls_from_deltas() {
             ("call_b", "time", "{\"tz\":\"UTC\"}"),
         ]
     );
+}
+
+#[tokio::test]
+async fn generate_stream_keeps_id_and_name_repeated_on_every_delta() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/chat/completions")
+        .with_header("content-type", "text/event-stream")
+        .with_body(sse(&[
+            tool_delta(0, Some("call_a"), Some("weather"), "{\"city\":"),
+            tool_delta(0, Some("call_a"), Some("weather"), "\"Lima\"}"),
+        ]))
+        .create_async()
+        .await;
+
+    let events = stream_events_from(&server).await;
+    let Some(Ok(LLMEvent::Done(result))) = events.into_iter().last() else {
+        panic!("stream did not finish")
+    };
+    let calls: Vec<_> = result
+        .tool_calls
+        .iter()
+        .map(|c| (c.id.as_str(), c.name.as_str(), c.arguments.as_str()))
+        .collect();
+    assert_eq!(calls, vec![("call_a", "weather", "{\"city\":\"Lima\"}")]);
 }
 
 #[tokio::test]

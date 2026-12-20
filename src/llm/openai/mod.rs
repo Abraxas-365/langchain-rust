@@ -105,26 +105,19 @@ impl<C: Config + Clone + Send + Sync + 'static> OpenAI<C> {
         match &self.options.streaming_func {
             Some(func) => {
                 let mut stream = client.chat().create_stream(request).await?;
-                let mut generate_result = GenerateResult::default();
+                // Same accumulator as generate_stream, so tool calls survive here too.
+                let mut acc = StreamAccumulator::default();
                 while let Some(result) = stream.next().await {
                     match result {
                         Ok(response) => {
-                            if let Some(usage) = response.usage {
-                                generate_result.tokens = Some(token_usage(&usage));
-                            }
                             for chat_choice in response.choices.iter() {
                                 let chat_choice: ChatChoiceStream = chat_choice.clone();
-                                {
-                                    let mut func = func.lock().await;
-                                    let _ = func(
-                                        serde_json::to_string(&chat_choice).unwrap_or("".into()),
-                                    )
-                                    .await;
-                                }
-                                if let Some(content) = chat_choice.delta.content {
-                                    generate_result.generation.push_str(&content);
-                                }
+                                let mut func = func.lock().await;
+                                let _ =
+                                    func(serde_json::to_string(&chat_choice).unwrap_or("".into()))
+                                        .await;
                             }
+                            acc.push(response);
                         }
                         Err(err) => {
                             // Used to be printed and dropped, returning a truncated answer.
@@ -132,7 +125,7 @@ impl<C: Config + Clone + Send + Sync + 'static> OpenAI<C> {
                         }
                     }
                 }
-                Ok(generate_result)
+                Ok(acc.finish())
             }
             None => {
                 let response = client.chat().create(request).await?;
@@ -266,7 +259,8 @@ fn token_usage(usage: &CompletionUsage) -> TokenUsage {
 
 /// Rebuilds a [`GenerateResult`] from OpenAI stream chunks. Tool calls arrive as
 /// fragments keyed by `index`: the first carries `id` and `name`, the rest append to
-/// `arguments`.
+/// `arguments`. Some OpenAI-compatible servers repeat `id` and `name` on every
+/// fragment, so those two are kept from the first non-empty value, not appended.
 #[derive(Default)]
 struct StreamAccumulator {
     text: String,
@@ -283,12 +277,13 @@ impl StreamAccumulator {
         let delta = chunk.choices.into_iter().find(|c| c.index == 0)?.delta;
         for part in delta.tool_calls.unwrap_or_default() {
             let call = self.calls.entry(part.index).or_default();
-            if let Some(id) = part.id {
-                call.id.push_str(&id);
+            if let Some(id) = part.id.filter(|_| call.id.is_empty()) {
+                call.id = id;
             }
             if let Some(function) = part.function {
-                call.name
-                    .push_str(function.name.as_deref().unwrap_or_default());
+                if let Some(name) = function.name.filter(|_| call.name.is_empty()) {
+                    call.name = name;
+                }
                 call.arguments
                     .push_str(function.arguments.as_deref().unwrap_or_default());
             }

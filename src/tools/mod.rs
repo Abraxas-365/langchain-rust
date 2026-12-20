@@ -34,11 +34,25 @@ pub use perplexity::*;
 mod exa;
 pub use exa::*;
 
+mod context;
+pub use context::*;
+
+#[cfg(feature = "parallel-search")]
+mod parallel_search;
+#[cfg(feature = "parallel-search")]
+pub use parallel_search::ParallelSearch;
+
 mod firecrawl;
 pub use firecrawl::*;
 
 mod keenable;
 pub use keenable::*;
+
+mod specstream;
+pub use specstream::*;
+
+mod searchapi;
+pub use searchapi::*;
 
 mod calculator;
 pub use calculator::{evaluate_expression, format_number, Calculator, CalculatorError};
