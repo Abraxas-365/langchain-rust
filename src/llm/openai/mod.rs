@@ -259,7 +259,8 @@ fn token_usage(usage: &CompletionUsage) -> TokenUsage {
 
 /// Rebuilds a [`GenerateResult`] from OpenAI stream chunks. Tool calls arrive as
 /// fragments keyed by `index`: the first carries `id` and `name`, the rest append to
-/// `arguments`.
+/// `arguments`. Some OpenAI-compatible servers repeat `id` and `name` on every
+/// fragment, so those two are kept from the first non-empty value, not appended.
 #[derive(Default)]
 struct StreamAccumulator {
     text: String,
@@ -276,12 +277,13 @@ impl StreamAccumulator {
         let delta = chunk.choices.into_iter().find(|c| c.index == 0)?.delta;
         for part in delta.tool_calls.unwrap_or_default() {
             let call = self.calls.entry(part.index).or_default();
-            if let Some(id) = part.id {
-                call.id.push_str(&id);
+            if let Some(id) = part.id.filter(|_| call.id.is_empty()) {
+                call.id = id;
             }
             if let Some(function) = part.function {
-                call.name
-                    .push_str(function.name.as_deref().unwrap_or_default());
+                if let Some(name) = function.name.filter(|_| call.name.is_empty()) {
+                    call.name = name;
+                }
                 call.arguments
                     .push_str(function.arguments.as_deref().unwrap_or_default());
             }
