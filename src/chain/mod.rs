@@ -1,3 +1,15 @@
+//! Compose prompts and models into reusable chains.
+//!
+//! Use [`LLMChainBuilder`] to pair a prompt template with a model, then pass
+//! the template variables to [`Chain::invoke`]. A conversational chain adds
+//! memory so the prompt can include earlier messages.
+//!
+//! Start with a [single prompt](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/llm_chain.rs)
+//! or a [conversation](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/conversational_chain.rs).
+//! Higher-level chains can [run steps in sequence](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/sequential_chain.rs),
+//! [route inputs](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/router_chain.rs), or
+//! [answer questions about documents](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/qa_chain.rs).
+
 pub mod chain_trait;
 pub use chain_trait::*;
 
