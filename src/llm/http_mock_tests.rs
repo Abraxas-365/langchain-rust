@@ -365,6 +365,24 @@ async fn qwen_generate_and_errors() {
 }
 
 #[tokio::test]
+async fn qwen_forwards_seed() {
+    let mut server = mockito::Server::new_async().await;
+    let m = server
+        .mock("POST", "/chat")
+        .match_body(Matcher::PartialJson(json!({"seed": 7})))
+        .with_body(chat_body("ok"))
+        .create_async()
+        .await;
+    let res = qwen(&server)
+        .with_options(CallOptions::new().with_seed(7))
+        .generate(&[Message::new_human_message("hi")])
+        .await
+        .unwrap();
+    m.assert_async().await;
+    assert_eq!(res.generation, "ok");
+}
+
+#[tokio::test]
 async fn qwen_stream() {
     let mut server = mockito::Server::new_async().await;
     server
