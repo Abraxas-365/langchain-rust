@@ -51,6 +51,9 @@ pub use keenable::*;
 mod specstream;
 pub use specstream::*;
 
+mod tinyfish;
+pub use tinyfish::*;
+
 mod searchapi;
 pub use searchapi::*;
 
