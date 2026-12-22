@@ -1,7 +1,7 @@
 //! Web search through [TinyFish](https://docs.tinyfish.ai/tinysearch).
 //!
-//! Each call is one `GET` to the TinyFish Search API, which returns one page of about
-//! ten ranked results with title, URL, snippet and, when known, a date. The key comes
+//! Each call is one `GET` to the TinyFish Search API, which returns one page of ranked
+//! results with title, URL, snippet and, when known, a date. The key comes
 //! from `TINYFISH_API_KEY` or [`with_api_key`](TinyFishSearch::with_api_key) and is sent
 //! in the `X-API-Key` header. Requests also name the calling app in `X-TF-Client-Name`
 //! (`langchain-rust` unless [`with_client_name`](TinyFishSearch::with_client_name) says
@@ -31,7 +31,7 @@ use crate::tools::Tool;
 pub const TINYFISH_API_BASE: &str = "https://api.search.tinyfish.ai";
 pub const DEFAULT_TINYFISH_MAX_RESULTS: u32 = 5;
 pub const DEFAULT_TINYFISH_CLIENT_NAME: &str = "langchain-rust";
-// One page holds about ten results and the API has no count parameter.
+// The API has no count parameter, so results are capped client-side.
 const MAX_RESULTS: u32 = 10;
 const MAX_QUERY_CHARS: usize = 2000;
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
