@@ -412,6 +412,21 @@ impl<C: Config> OpenAI<C> {
         if let Some(max_tokens) = self.options.max_tokens {
             request_builder.max_tokens(max_tokens);
         }
+        if let Some(top_p) = self.options.top_p {
+            request_builder.top_p(top_p);
+        }
+        if let Some(seed) = self.options.seed.and_then(|s| i64::try_from(s).ok()) {
+            request_builder.seed(seed);
+        }
+        if let Some(frequency_penalty) = self.options.frequency_penalty {
+            request_builder.frequency_penalty(frequency_penalty);
+        }
+        if let Some(presence_penalty) = self.options.presence_penalty {
+            request_builder.presence_penalty(presence_penalty);
+        }
+        if let Some(n) = self.options.n.and_then(|n| u8::try_from(n).ok()) {
+            request_builder.n(n);
+        }
         if stream {
             request_builder.stream(true);
             if let Some(include_usage) = self.options.stream_usage {

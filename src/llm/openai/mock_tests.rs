@@ -117,6 +117,42 @@ fn request_sends_text_and_images_together() {
 }
 
 #[test]
+fn request_includes_sampling_options() {
+    let options = CallOptions::new()
+        .with_top_p(0.5)
+        .with_seed(42)
+        .with_frequency_penalty(0.5)
+        .with_presence_penalty(0.25)
+        .with_n(2);
+    let llm = OpenAI::default().with_options(options);
+
+    let req = request_json(&llm, &[Message::new_human_message("x")], false);
+    assert_eq!(req["top_p"], 0.5);
+    assert_eq!(req["seed"], 42);
+    assert_eq!(req["frequency_penalty"], 0.5);
+    assert_eq!(req["presence_penalty"], 0.25);
+    assert_eq!(req["n"], 2);
+}
+
+#[test]
+fn request_omits_unset_sampling_options() {
+    let req = request_json(
+        &OpenAI::default(),
+        &[Message::new_human_message("x")],
+        false,
+    );
+    for key in [
+        "top_p",
+        "seed",
+        "frequency_penalty",
+        "presence_penalty",
+        "n",
+    ] {
+        assert!(req.get(key).is_none(), "{key} should not be sent");
+    }
+}
+
+#[test]
 fn request_includes_options() {
     let options = CallOptions::new()
         .with_temperature(0.5)
