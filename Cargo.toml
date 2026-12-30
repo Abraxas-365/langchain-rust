@@ -51,6 +51,7 @@ sqlx = { version = "0.9", default-features = false, features = [
     "uuid",
 ], optional = true }
 uuid = { version = "1.18", features = ["v4"], optional = true }
+lancedb = { version = "0.42.1", default-features = false, optional = true }
 pgvector = { version = "0.4.2", features = [
     "postgres",
     "sqlx",
@@ -113,6 +114,7 @@ redis = { version = "1.7", optional = true, default-features = false, features =
 
 [features]
 default = []
+lancedb = ["dep:lancedb", "uuid"]
 redis = ["dep:redis", "uuid"]
 fastembed = ["dep:fastembed", "dep:ort"]
 git = ["gix", "flume"]
@@ -152,6 +154,7 @@ tree-sitter = [
 bedrock = ["dep:aws-sdk-bedrockruntime", "dep:aws-smithy-types", "dep:aws-config"]
 
 [dev-dependencies]
+tempfile = "3"
 aws-smithy-eventstream = "0.61"
 base64 = "0.23"
 surrealdb = { version = "3", default-features = false, features = ["kv-mem"] }

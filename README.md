@@ -44,6 +44,7 @@ This is the Rust language implementation of [LangChain](https://github.com/langc
   - [x] [Pinecone](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/vector_store_pinecone.rs)
   - [x] [Postgres](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/vector_store_postgres.rs)
   - [x] [Qdrant](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/vector_store_qdrant.rs)
+  - [x] [LanceDB](#with-lancedb)
   - [x] [Redis](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/vector_store_redis.rs)
   - [x] [Chroma](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/vector_store_chroma.rs)
   - [x] [Sqlite](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/vector_store_sqlite_vss.rs)
@@ -337,6 +338,33 @@ cargo add langchain-rust --features pinecone
 
 ```bash
 cargo add langchain-rust --features qdrant
+```
+
+#### With LanceDB
+
+```bash
+cargo add langchain-rust --features lancedb
+```
+
+LanceDB stores the table locally. Pass your embedder's output dimension and
+use the same model when reopening the table. Each insert generates fresh UUIDs.
+
+```rust
+use langchain_rust::{
+    embedding::Embedder,
+    schemas::Document,
+    vectorstore::{lancedb::LanceDB, VecStoreOptions, VectorStore},
+};
+
+async fn search(embedder: impl Embedder + 'static, dimension: usize)
+    -> Result<Vec<Document>, Box<dyn std::error::Error>>
+{
+    let store = LanceDB::new("./data", "notes", embedder, dimension).await?;
+    let options = VecStoreOptions::default();
+    let docs = [Document::new("The ferry leaves at noon.")];
+    store.add_documents(&docs, &options).await?;
+    store.similarity_search("When does the ferry leave?", 1, &options).await
+}
 ```
 
 #### With Chroma
