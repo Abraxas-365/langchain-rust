@@ -16,8 +16,145 @@ fn llm_for(server: &mockito::ServerGuard) -> OpenAI<OpenAIConfig> {
     )
 }
 
+fn request_for(model: &str, options: CallOptions) -> Value {
+    let llm = OpenAI::default().with_model(model).with_options(options);
+    request_json(&llm, &[Message::new_human_message("x")], false)
+}
+
+fn a_function() -> Vec<FunctionDefinition> {
+    vec![FunctionDefinition::new(
+        "calc",
+        "does math",
+        json!({"type": "object", "properties": {}}),
+    )]
+}
+
 #[test]
+fn default_model_is_gpt_6_luna() {
+    let req = request_json(
+        &OpenAI::default(),
+        &[Message::new_human_message("x")],
+        false,
+    );
+    assert_eq!(req["model"], "gpt-6-luna");
+    assert_eq!(req["reasoning_effort"], "none");
+}
+
+#[test]
+fn luna_request_with_tools_turns_reasoning_off() {
+    use crate::language_models::{ThinkingConfig, ThinkingEffort};
+    for thinking in [
+        None,
+        Some(ThinkingConfig::enabled().with_effort(ThinkingEffort::High)),
+    ] {
+        let mut options = CallOptions::new()
+            .with_max_tokens(1000)
+            .with_temperature(0.5)
+            .with_top_p(0.9)
+            .with_stop_words(vec!["STOP".into()])
+            .with_functions(a_function());
+        options.thinking = thinking;
+        let req = request_for("gpt-6-luna", options);
+        assert_eq!(req["max_completion_tokens"], 1000);
+        assert_eq!(req["reasoning_effort"], "none");
+        assert_eq!(req["tools"][0]["function"]["name"], "calc");
+        assert_eq!(req["temperature"], 0.5);
+        for key in ["max_tokens", "stop"] {
+            assert!(req.get(key).is_none(), "{key} should not be sent");
+        }
+    }
+}
+
+#[test]
+fn luna_reasons_when_asked() {
+    use crate::language_models::{ThinkingConfig, ThinkingEffort};
+    let options = |thinking| {
+        CallOptions::new()
+            .with_temperature(0.5)
+            .with_top_p(0.9)
+            .with_thinking(thinking)
+    };
+    let req = request_for(
+        "gpt-6-luna",
+        options(ThinkingConfig::enabled().with_effort(ThinkingEffort::High)),
+    );
+    assert_eq!(req["reasoning_effort"], "high");
+    assert!(req.get("temperature").is_none());
+    assert!(req.get("top_p").is_none());
+
+    // Without an effort the model uses its own.
+    let req = request_for("gpt-6-luna", options(ThinkingConfig::enabled()));
+    assert!(req.get("reasoning_effort").is_none());
+
+    let req = request_for("gpt-6-luna", options(ThinkingConfig::disabled()));
+    assert_eq!(req["reasoning_effort"], "none");
+    assert_eq!(req["temperature"], 0.5);
+}
+
+#[test]
+fn token_limit_field_depends_on_the_model() {
+    for (model, field) in [
+        ("gpt-6-luna", "max_completion_tokens"),
+        ("gpt-6.3-astra", "max_completion_tokens"),
+        ("gpt-5.4-mini", "max_completion_tokens"),
+        ("o4-mini", "max_completion_tokens"),
+        ("gpt-4.1", "max_tokens"),
+        ("openai/gpt-6-luna", "max_tokens"),
+        ("qwen3:14b", "max_tokens"),
+    ] {
+        let req = request_for(model, CallOptions::new().with_max_tokens(64));
+        assert_eq!(req[field], 64, "{model}");
+        let sent = ["max_tokens", "max_completion_tokens"]
+            .iter()
+            .filter(|key| req.get(**key).is_some())
+            .count();
+        assert_eq!(sent, 1, "{model}");
+    }
+}
+
+#[test]
+fn reasoning_is_only_turned_off_where_the_model_allows_it() {
+    use crate::language_models::ThinkingConfig;
+    let with_tools = CallOptions::new()
+        .with_functions(a_function())
+        .with_thinking(ThinkingConfig::disabled());
+    assert_eq!(
+        request_for("gpt-6-sol", with_tools.clone())["reasoning_effort"],
+        "none"
+    );
+    for model in ["gpt-6-astra", "gpt-6.1-sol", "o4-mini", "gpt-4.1", "llama3"] {
+        let req = request_for(model, with_tools.clone());
+        assert!(req.get("reasoning_effort").is_none(), "{model}");
+    }
+}
+
+#[test]
+fn azure_without_a_model_keeps_the_common_parameters() {
+    let config = AzureConfig::new()
+        .with_api_base("https://example.openai.azure.com")
+        .with_deployment_id("my-deployment")
+        .with_api_key("key");
+    let options = CallOptions::new()
+        .with_max_tokens(64)
+        .with_stop_words(vec!["STOP".into()]);
+    let messages = [Message::new_human_message("x")];
+    let llm = OpenAI::new(config).with_options(options);
+
+    let req = serde_json::to_value(llm.generate_request(&messages, false).unwrap()).unwrap();
+    assert_eq!(req["max_tokens"], 64);
+    assert_eq!(req["stop"], json!(["STOP"]));
+    assert!(req.get("reasoning_effort").is_none());
+
+    let llm = llm.with_model(OpenAIModel::Gpt6Luna);
+    let req = serde_json::to_value(llm.generate_request(&messages, false).unwrap()).unwrap();
+    assert_eq!(req["max_completion_tokens"], 64);
+    assert_eq!(req["reasoning_effort"], "none");
+}
+
+#[test]
+#[allow(deprecated)]
 fn model_names() {
+    assert_eq!(OpenAIModel::Gpt6Luna.to_string(), "gpt-6-luna");
     assert_eq!(OpenAIModel::Gpt35.to_string(), "gpt-3.5-turbo");
     assert_eq!(OpenAIModel::Gpt4.to_string(), "gpt-4");
     assert_eq!(OpenAIModel::Gpt4Turbo.to_string(), "gpt-4-turbo-preview");
@@ -42,7 +179,7 @@ fn request_maps_all_message_types() {
     ];
     let req = request_json(&OpenAI::default(), &messages, false);
 
-    assert_eq!(req["model"], "gpt-4o-mini");
+    assert_eq!(req["model"], "gpt-6-luna");
     let msgs = req["messages"].as_array().unwrap();
     assert_eq!(msgs.len(), 5);
     assert_eq!(msgs[0], json!({"role": "system", "content": "be nice"}));
@@ -312,7 +449,7 @@ async fn generate_against_mock_server() {
         .mock("POST", "/chat/completions")
         .match_header("authorization", "Bearer test-key")
         .match_body(mockito::Matcher::PartialJson(json!({
-            "model": "gpt-4o-mini",
+            "model": "gpt-6-luna",
             "messages": [{"role": "user", "content": "hello"}]
         })))
         .with_header("content-type", "application/json")
@@ -773,7 +910,7 @@ async fn generate_runs_in_an_llm_span_with_usage() {
 
     let span = &spans.named("llm.generate")[0];
     assert_eq!(span.field("provider"), Some("openai"));
-    assert_eq!(span.field("model"), Some("gpt-4o-mini"));
+    assert_eq!(span.field("model"), Some("gpt-6-luna"));
     assert_eq!(span.field("stream"), Some("false"));
     assert_eq!(span.field("total_tokens"), Some("12"));
 }

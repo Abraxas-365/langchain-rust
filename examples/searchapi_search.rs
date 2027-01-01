@@ -24,7 +24,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // As a tool: the agent's own model reads the snippets and answers.
     let agent = OpenAiToolAgentBuilder::new()
         .tools(&[Arc::new(search)])
-        .build(OpenAI::default().with_model(OpenAIModel::Gpt4oMini))?;
+        .build(OpenAI::default().with_model(OpenAIModel::Gpt6Luna))?;
     let answer = AgentExecutor::from_agent(agent)
         .invoke(prompt_args! {
             "input" => "What is the latest stable Rust version? Cite the URL."

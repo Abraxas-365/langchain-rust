@@ -31,7 +31,7 @@ const CONVERSATIONAL_RETRIEVAL_QA_DEFAULT_INPUT_KEY: &str = "question";
 /// ## Custom way
 /// ```rust,ignore
 ///
-/// let llm = Box::new(OpenAI::default().with_model(OpenAIModel::Gpt35.to_string()));
+/// let llm = Box::new(OpenAI::default().with_model(OpenAIModel::Gpt6Luna.to_string()));
 /// let combine_documents_chain = StuffDocument::load_stuff_qa(llm.clone_box());
 //  let condense_question_chain = CondenseQuestionGeneratorChain::new(llm.clone_box());
 /// let chain = ConversationalRetrieverChainBuilder::new()

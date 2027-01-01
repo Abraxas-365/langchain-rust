@@ -11,7 +11,7 @@ use langchain_rust::{
 
 #[tokio::main]
 async fn main() {
-    let llm = OpenAI::default().with_model(OpenAIModel::Gpt4Turbo);
+    let llm = OpenAI::default().with_model(OpenAIModel::Gpt6Luna);
     let memory = SimpleMemory::new();
     let command_executor = CommandExecutor::default();
     let agent = ConversationalAgentBuilder::new()

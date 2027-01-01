@@ -8,7 +8,7 @@ use std::io::{self, Write}; // Include io Library for terminal input
 
 #[tokio::main]
 async fn main() {
-    let llm = OpenAI::default().with_model(OpenAIModel::Gpt35);
+    let llm = OpenAI::default().with_model(OpenAIModel::Gpt6Luna);
     let prompt = HumanMessagePromptTemplate::new(template_jinja2!(
         "Dame un nombre creativo para una tienda que vende: {{producto}}",
         "producto"

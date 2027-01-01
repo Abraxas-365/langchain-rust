@@ -19,7 +19,7 @@ const CAP_USD: f64 = 0.01;
 
 #[tokio::main]
 async fn main() {
-    let model = OpenAIModel::Gpt4oMini.to_string();
+    let model = OpenAIModel::Gpt6Luna.to_string();
     let price = PriceTable::builtin()
         .require(&model)
         .expect("no price for the model")
