@@ -22,7 +22,7 @@ use crate::schemas::convert::{LangchainIntoOpenAI, TryLangchainIntoOpenAI};
 use crate::{
     language_models::{
         box_llm_events, llm::LLM, options::CallOptions, GenerateResult, LLMError, LLMEvent,
-        LLMEventStream, ThinkingConfig, ThinkingEffort, TokenUsage,
+        LLMEventStream, TokenUsage,
     },
     schemas::{
         messages::{ImageContent, Message, MessageType},
@@ -30,18 +30,34 @@ use crate::{
     },
 };
 
+mod models;
+use models::{model_capabilities, reasoning_effort, Capabilities};
+
+/// OpenAI model IDs. Any other ID can be passed to [`OpenAI::with_model`] as a string.
 #[derive(Clone)]
+#[non_exhaustive]
 pub enum OpenAIModel {
+    /// Reasoning is off unless [`CallOptions::with_thinking`] turns it on, and always off
+    /// in calls with functions: Chat Completions rejects the two together. Stop words are
+    /// not sent, and temperature and top_p only while reasoning is off.
+    Gpt6Luna,
+    #[deprecated(note = "retired by OpenAI; use OpenAIModel::Gpt6Luna")]
     Gpt35,
+    #[deprecated(note = "retired by OpenAI; use OpenAIModel::Gpt6Luna")]
     Gpt4,
+    #[deprecated(note = "retired by OpenAI; use OpenAIModel::Gpt6Luna")]
     Gpt4Turbo,
+    #[deprecated(note = "retired by OpenAI on 2027-01-14; use OpenAIModel::Gpt6Luna")]
     Gpt4o,
+    #[deprecated(note = "retired by OpenAI on 2027-01-14; use OpenAIModel::Gpt6Luna")]
     Gpt4oMini,
 }
 
 impl ToString for OpenAIModel {
+    #[allow(deprecated)]
     fn to_string(&self) -> String {
         match self {
+            OpenAIModel::Gpt6Luna => "gpt-6-luna".to_string(),
             OpenAIModel::Gpt35 => "gpt-3.5-turbo".to_string(),
             OpenAIModel::Gpt4 => "gpt-4".to_string(),
             OpenAIModel::Gpt4Turbo => "gpt-4-turbo-preview".to_string(),
@@ -62,6 +78,8 @@ pub struct OpenAI<C: Config> {
     config: C,
     options: CallOptions,
     model: String,
+    /// Whether the caller picked `model`, as opposed to getting the default.
+    model_chosen: bool,
 }
 
 /// `provider` field of the `llm.generate` span. OpenAI-compatible servers report as "openai".
@@ -72,13 +90,26 @@ impl<C: Config> OpenAI<C> {
         Self {
             config,
             options: CallOptions::default(),
-            model: OpenAIModel::Gpt4oMini.to_string(),
+            model: OpenAIModel::Gpt6Luna.to_string(),
+            model_chosen: false,
         }
     }
 
+    /// Sets the model ID, which also decides which parameters a request may contain. On
+    /// Azure, pass the ID of the deployed model when it is a reasoning model.
     pub fn with_model<S: Into<String>>(mut self, model: S) -> Self {
         self.model = model.into();
+        self.model_chosen = true;
         self
+    }
+
+    /// On Azure the deployment in the URL picks the model, so the default model ID says
+    /// nothing about what the request may contain.
+    fn capabilities(&self) -> Capabilities {
+        if !self.model_chosen && self.config.url("").contains("/openai/deployments/") {
+            return Capabilities::default();
+        }
+        model_capabilities(&self.model)
     }
 
     pub fn with_config(mut self, config: C) -> Self {
@@ -406,13 +437,25 @@ impl<C: Config> OpenAI<C> {
     ) -> Result<CreateChatCompletionRequest, LLMError> {
         let messages: Vec<ChatCompletionRequestMessage> = self.to_openai_messages(messages)?;
         let mut request_builder = CreateChatCompletionRequestArgs::default();
-        if let Some(temperature) = self.options.temperature {
+        let caps = self.capabilities();
+        let has_tools = self
+            .options
+            .functions
+            .as_ref()
+            .is_some_and(|f| !f.is_empty());
+        let effort = reasoning_effort(caps, self.options.thinking.as_ref(), has_tools);
+        let sampling = !caps.sampling_needs_no_reasoning || effort == Some(ReasoningEffort::None);
+        if let Some(temperature) = self.options.temperature.filter(|_| sampling) {
             request_builder.temperature(temperature);
         }
         if let Some(max_tokens) = self.options.max_tokens {
-            request_builder.max_tokens(max_tokens);
+            if caps.completion_token_limit {
+                request_builder.max_completion_tokens(max_tokens);
+            } else {
+                request_builder.max_tokens(max_tokens);
+            }
         }
-        if let Some(top_p) = self.options.top_p {
+        if let Some(top_p) = self.options.top_p.filter(|_| sampling) {
             request_builder.top_p(top_p);
         }
         if let Some(seed) = self.options.seed.and_then(|s| i64::try_from(s).ok()) {
@@ -437,7 +480,7 @@ impl<C: Config> OpenAI<C> {
             }
         }
         request_builder.model(self.model.to_string());
-        if let Some(stop_words) = &self.options.stop_words {
+        if let Some(stop_words) = self.options.stop_words.as_ref().filter(|_| !caps.no_stop) {
             request_builder.stop(StopConfiguration::StringArray(stop_words.clone()));
         }
 
@@ -460,26 +503,13 @@ impl<C: Config> OpenAI<C> {
                 .response_format::<ResponseFormat>(response_format.clone().into_openai());
         }
 
-        if let Some(effort) = self.options.thinking.as_ref().and_then(reasoning_effort) {
+        if let Some(effort) = effort {
             request_builder.reasoning_effort(effort);
         }
 
         request_builder.messages(messages);
         Ok(request_builder.build()?)
     }
-}
-
-/// `reasoning_effort` for a thinking config: only an explicit effort is sent, since
-/// models without reasoning reject the parameter and reasoning models can't turn it off.
-fn reasoning_effort(config: &ThinkingConfig) -> Option<ReasoningEffort> {
-    let effort = config.effort.filter(|_| config.enabled)?;
-    Some(match effort {
-        ThinkingEffort::Low => ReasoningEffort::Low,
-        ThinkingEffort::Medium => ReasoningEffort::Medium,
-        ThinkingEffort::High => ReasoningEffort::High,
-        ThinkingEffort::XHigh => ReasoningEffort::Xhigh,
-        ThinkingEffort::Max => ReasoningEffort::Max,
-    })
 }
 
 #[cfg(test)]
@@ -519,7 +549,7 @@ mod tests {
         let options = CallOptions::new().with_streaming_func(streaming_func);
         // Setup the OpenAI client with the necessary options
         let open_ai = OpenAI::new(OpenAIConfig::default())
-            .with_model(OpenAIModel::Gpt35.to_string()) // You can change the model as needed
+            .with_model(OpenAIModel::Gpt6Luna.to_string()) // You can change the model as needed
             .with_options(options);
 
         // Define a set of messages to send to the generate function
@@ -565,7 +595,7 @@ mod tests {
         let options = CallOptions::new().with_streaming_func(streaming_func);
         // Setup the OpenAI client with the necessary options
         let open_ai = OpenAI::new(OpenAIConfig::default())
-            .with_model(OpenAIModel::Gpt35.to_string()) // You can change the model as needed
+            .with_model(OpenAIModel::Gpt6Luna.to_string()) // You can change the model as needed
             .with_options(options);
 
         // Define a set of messages to send to the generate function
@@ -589,7 +619,7 @@ mod tests {
     #[ignore]
     async fn test_openai_stream() {
         // Setup the OpenAI client with the necessary options
-        let open_ai = OpenAI::default().with_model(OpenAIModel::Gpt35.to_string());
+        let open_ai = OpenAI::default().with_model(OpenAIModel::Gpt6Luna.to_string());
 
         // Define a set of messages to send to the generate function
         let messages = vec![Message::new_human_message("Hello, how are you?")];
@@ -631,7 +661,7 @@ mod tests {
         });
 
         let llm = OpenAI::default()
-            .with_model(OpenAIModel::Gpt35)
+            .with_model(OpenAIModel::Gpt6Luna)
             .with_config(OpenAIConfig::new())
             .with_options(CallOptions::new().with_functions(functions));
         let response = llm
@@ -646,7 +676,7 @@ mod tests {
     async fn test_generate_with_image_message() {
         // Setup the OpenAI client with the necessary options
         let open_ai =
-            OpenAI::new(OpenAIConfig::default()).with_model(OpenAIModel::Gpt4o.to_string());
+            OpenAI::new(OpenAIConfig::default()).with_model(OpenAIModel::Gpt6Luna.to_string());
 
         // Convert image to base64
         let image = std::fs::read("./src/llm/test_data/example.jpg").unwrap();

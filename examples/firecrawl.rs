@@ -27,7 +27,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // As tools: the agent searches, reads the page it picks, and answers.
     let agent = OpenAiToolAgentBuilder::new()
         .tools(&[Arc::new(search), Arc::new(scrape)])
-        .build(OpenAI::default().with_model(OpenAIModel::Gpt4oMini))?;
+        .build(OpenAI::default().with_model(OpenAIModel::Gpt6Luna))?;
     let answer = AgentExecutor::from_agent(agent)
         .invoke(prompt_args! {
             "input" => "What is the latest stable Rust version? Read the release post and cite the URL."

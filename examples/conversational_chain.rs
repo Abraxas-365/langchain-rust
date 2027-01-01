@@ -15,7 +15,7 @@ use langchain_rust::{
 
 #[tokio::main]
 async fn main() {
-    let llm = OpenAI::default().with_model(OpenAIModel::Gpt35);
+    let llm = OpenAI::default().with_model(OpenAIModel::Gpt6Luna);
     //We initialise a simple memory. By default conversational chain have this memory, but we
     //initialise it as an example, if you dont want to have memory use DummyMemory
     let memory = SimpleMemory::new();

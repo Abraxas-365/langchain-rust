@@ -13,7 +13,7 @@ async fn main() {
         "producto"
     ));
 
-    let llm = OpenAI::default().with_model(OpenAIModel::Gpt35);
+    let llm = OpenAI::default().with_model(OpenAIModel::Gpt6Luna);
     let chain = LLMChainBuilder::new()
         .prompt(prompt)
         .llm(llm)

@@ -148,7 +148,7 @@ mod tests {
     #[tokio::test]
     #[ignore]
     async fn test_invoke_agent() {
-        let llm = OpenAI::default().with_model(OpenAIModel::Gpt4.to_string());
+        let llm = OpenAI::default().with_model(OpenAIModel::Gpt6Luna.to_string());
         let memory = SimpleMemory::new();
         let tool_calc = Calc {};
         let agent = ConversationalAgentBuilder::new()

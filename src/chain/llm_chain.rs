@@ -221,7 +221,7 @@ mod tests {
             message_formatter![MessageOrTemplate::Template(human_message_prompt.into()),];
 
         let options = ChainCallOptions::default();
-        let llm = OpenAI::default().with_model(OpenAIModel::Gpt35.to_string());
+        let llm = OpenAI::default().with_model(OpenAIModel::Gpt6Luna.to_string());
         let chain = LLMChainBuilder::new()
             .prompt(formatter)
             .llm(llm)

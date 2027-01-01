@@ -43,7 +43,7 @@ impl Retriever for RetrieverMock {
 }
 #[tokio::main]
 async fn main() {
-    let llm = OpenAI::default().with_model(OpenAIModel::Gpt35.to_string());
+    let llm = OpenAI::default().with_model(OpenAIModel::Gpt6Luna.to_string());
     let prompt=message_formatter![
                     fmt_message!(Message::new_system_message("You are a helpful assistant")),
                     fmt_template!(HumanMessagePromptTemplate::new(

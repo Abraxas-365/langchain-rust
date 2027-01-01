@@ -166,7 +166,7 @@ impl LLMCache for InMemoryLLMCache {
 ///
 /// ```rust,ignore
 /// let cache = Arc::new(InMemoryLLMCache::new().with_ttl(Duration::from_secs(3600)));
-/// let llm = CachedLLM::new(OpenAI::default(), cache).with_namespace("gpt-4o-mini");
+/// let llm = CachedLLM::new(OpenAI::default(), cache).with_namespace("gpt-6-luna");
 /// let first = llm.invoke("Say hi").await?; // calls OpenAI
 /// let again = llm.invoke("Say hi").await?; // from the cache
 /// ```

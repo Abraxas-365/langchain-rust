@@ -101,7 +101,7 @@ async fn agent_integration() -> Result<(), Box<dyn Error>> {
     println!("--- Example 4: Agent Integration ---");
 
     // Initialize OpenAI LLM
-    let llm = OpenAI::default().with_model(OpenAIModel::Gpt4oMini.to_string());
+    let llm = OpenAI::default().with_model(OpenAIModel::Gpt6Luna.to_string());
 
     // Create Wikipedia tool
     let wiki_tool = WikipediaQuery::default();

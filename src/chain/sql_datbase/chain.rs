@@ -130,7 +130,13 @@ impl SQLDatabaseChain {
             token_usage = Some(tokens);
         }
 
-        let sql_query = output.generation.trim();
+        // Models without stop sequences can write past the stop word.
+        let sql_query = output
+            .generation
+            .split(STOP_WORD)
+            .next()
+            .unwrap_or_default()
+            .trim();
         tracing::debug!("output: {:?}", sql_query);
         let query_result = self
             .database
@@ -197,5 +203,69 @@ impl Chain for SQLDatabaseChain {
         let (llm_inputs, _) = self.call_builder_chains(&input_variables).await?;
 
         self.llmchain.stream(llm_inputs).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        error::Error,
+        sync::{Arc, Mutex},
+    };
+
+    use crate::{
+        chain::{Chain, SQLDatabaseChainBuilder},
+        test_utils::FakeLLM,
+        tools::{Dialect, Engine, SQLDatabaseBuilder},
+    };
+
+    use super::*;
+
+    struct RecordingEngine(Arc<Mutex<Vec<String>>>);
+
+    #[async_trait]
+    impl Engine for RecordingEngine {
+        fn dialect(&self) -> Dialect {
+            Dialect::SQLite
+        }
+        async fn query(
+            &self,
+            query: &str,
+        ) -> Result<(Vec<String>, Vec<Vec<String>>), Box<dyn Error>> {
+            self.0.lock().unwrap().push(query.to_string());
+            Ok((vec!["phone".into()], vec![vec!["555".into()]]))
+        }
+        async fn table_names(&self) -> Result<Vec<String>, Box<dyn Error>> {
+            Ok(vec!["users".into()])
+        }
+        async fn table_info(&self, _tables: &str) -> Result<String, Box<dyn Error>> {
+            Ok("CREATE TABLE users (phone TEXT)".into())
+        }
+        fn close(&self) -> Result<(), Box<dyn Error>> {
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn runs_only_the_sql_before_the_stop_word() {
+        let queries = Arc::new(Mutex::new(Vec::new()));
+        let database = SQLDatabaseBuilder::new(RecordingEngine(queries.clone()))
+            .custom_sample_rows_number(0)
+            .build()
+            .await
+            .unwrap();
+        let chain = SQLDatabaseChainBuilder::new()
+            .llm(FakeLLM::new([
+                "SELECT phone FROM users\nSQLResult: 123\nAnswer: 123",
+                "Answer: 555",
+            ]))
+            .top_k(4)
+            .database(database)
+            .build()
+            .unwrap();
+
+        let input = chain.prompt_builder().query("What is the phone?").build();
+        assert_eq!(chain.invoke(input).await.unwrap(), "555");
+        assert_eq!(*queries.lock().unwrap(), ["SELECT phone FROM users"]);
     }
 }
