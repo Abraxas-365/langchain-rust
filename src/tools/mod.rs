@@ -54,5 +54,8 @@ pub use specstream::*;
 mod searchapi;
 pub use searchapi::*;
 
+mod upapi;
+pub use upapi::*;
+
 mod calculator;
 pub use calculator::{evaluate_expression, format_number, Calculator, CalculatorError};
