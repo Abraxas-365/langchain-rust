@@ -25,8 +25,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     }
 
     // As a tool: the agent's own model reads the snippets and answers.
-    let model =
-        std::env::var("OPENAI_MODEL").unwrap_or_else(|_| OpenAIModel::Gpt4oMini.to_string());
+    let model = std::env::var("OPENAI_MODEL").unwrap_or_else(|_| OpenAIModel::Gpt6Luna.to_string());
     let agent = OpenAiToolAgentBuilder::new()
         .tools(&[Arc::new(search)])
         .build(OpenAI::default().with_model(model))?;
