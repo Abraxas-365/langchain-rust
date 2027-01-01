@@ -316,7 +316,7 @@ impl Qwen {
             stop: self.options.stop_words.clone(),
             temperature: self.options.temperature,
             top_p: self.options.top_p,
-            seed: None,          // Optional
+            seed: self.options.seed.and_then(|s| i64::try_from(s).ok()),
             result_format: None, // Optional
         };
 
