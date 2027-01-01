@@ -1,3 +1,7 @@
+// OpenAI shuts down its Speech API models on 2027-01-06. Other servers with a compatible
+// speech endpoint keep working: set OPENAI_BASE_URL and pick a model with `with_model`.
+#![allow(deprecated)]
+
 use std::{io::Cursor, process::Stdio};
 
 use futures::StreamExt;
