@@ -424,7 +424,13 @@ mod tests {
 
     #[tokio::test]
     async fn trims_input_and_accepts_tool_call_json() {
-        let (server, mock) = serve("<body>ok</body>").await;
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("GET", "/page")
+            .with_body("<body>ok</body>")
+            .expect(2)
+            .create_async()
+            .await;
         let url = format!("{}/page", server.url());
         let scraper = WebScrapper::default();
         assert_eq!(scraper.call(&format!("  {url}\n")).await.unwrap(), "ok");
@@ -435,7 +441,7 @@ mod tests {
                 .unwrap(),
             "ok"
         );
-        mock.expect(2).assert_async().await;
+        mock.assert_async().await;
     }
 
     #[tokio::test]
