@@ -156,7 +156,12 @@ impl TinyFishSearch {
         let key = self
             .api_key
             .as_ref()
-            .ok_or("TinyFish needs an API key: set TINYFISH_API_KEY or use with_api_key")?;
+            .ok_or("TinyFish needs an API key: set TINYFISH_API_KEY or use with_api_key")?
+            .expose_secret();
+        // Not every version of the `http` crate rejects these in a header value.
+        if !key.chars().all(|c| matches!(c, ' '..='~')) {
+            return Err("the TinyFish API key has characters that are not printable ASCII".into());
+        }
         let mut params = vec![(
             "query",
             query.chars().take(MAX_QUERY_CHARS).collect::<String>(),
@@ -167,7 +172,7 @@ impl TinyFishSearch {
         let response = self
             .client
             .get(format!("{}/", self.base_url))
-            .header("X-API-Key", key.expose_secret())
+            .header("X-API-Key", key)
             .header("X-TF-Client-Name", &self.client_name)
             .query(&params)
             .send()
