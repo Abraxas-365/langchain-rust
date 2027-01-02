@@ -129,6 +129,78 @@ fn reasoning_is_only_turned_off_where_the_model_allows_it() {
 }
 
 #[test]
+fn sampling_and_stop_depend_on_the_model_and_its_reasoning() {
+    use crate::language_models::{ThinkingConfig, ThinkingEffort};
+    let low = Some(ThinkingConfig::enabled().with_effort(ThinkingEffort::Low));
+    let off = Some(ThinkingConfig::disabled());
+    // (model, thinking, temperature and top_p sent, penalties sent, stop sent)
+    for (model, thinking, sampling, penalties, stop) in [
+        ("gpt-6-luna", None, true, false, false),
+        ("gpt-6-luna", low.clone(), false, false, false),
+        ("gpt-6-sol", None, false, false, false),
+        ("gpt-6-sol", off.clone(), true, true, false),
+        ("gpt-6.3-astra", off.clone(), false, false, false),
+        ("gpt-5.6-terra", None, false, false, false),
+        ("gpt-5.5", off.clone(), true, true, false),
+        ("gpt-5.4-mini", None, true, true, false),
+        ("gpt-5.4-mini", low.clone(), false, false, false),
+        ("gpt-4.1", None, true, true, true),
+        ("gpt-oss:20b", low.clone(), true, true, true),
+    ] {
+        let mut options = CallOptions::new()
+            .with_temperature(0.5)
+            .with_top_p(0.9)
+            .with_frequency_penalty(0.5)
+            .with_presence_penalty(0.5)
+            .with_stop_words(vec!["STOP".into()]);
+        options.thinking = thinking.clone();
+        let req = request_for(model, options);
+        for (key, sent) in [
+            ("temperature", sampling),
+            ("top_p", sampling),
+            ("frequency_penalty", penalties),
+            ("presence_penalty", penalties),
+            ("stop", stop),
+        ] {
+            assert_eq!(req.get(key).is_some(), sent, "{model} {thinking:?} {key}");
+        }
+    }
+}
+
+#[test]
+fn n_is_left_out_for_models_that_reject_it() {
+    for (model, sent) in [
+        ("gpt-6.3-astra", false),
+        ("gpt-6.2-sol", false),
+        ("gpt-6-luna", true),
+        ("gpt-4.1", true),
+    ] {
+        let req = request_for(model, CallOptions::new().with_n(1));
+        assert_eq!(req.get("n").is_some(), sent, "{model}");
+    }
+}
+
+#[test]
+fn effort_next_to_tools_depends_on_the_model() {
+    use crate::language_models::{ThinkingConfig, ThinkingEffort};
+    for (model, without_config, with_low) in [
+        ("gpt-6-luna", json!("none"), json!("none")),
+        ("gpt-6.1-terra", json!("none"), json!("none")),
+        ("gpt-5.6-luna", json!("none"), json!("none")),
+        ("gpt-5.5", Value::Null, Value::Null),
+        ("gpt-5.4-mini", Value::Null, Value::Null),
+        ("gpt-5.2", Value::Null, json!("low")),
+    ] {
+        let options = CallOptions::new().with_functions(a_function());
+        let req = request_for(model, options.clone());
+        assert_eq!(req["reasoning_effort"], without_config, "{model}");
+        let low = ThinkingConfig::enabled().with_effort(ThinkingEffort::Low);
+        let req = request_for(model, options.with_thinking(low));
+        assert_eq!(req["reasoning_effort"], with_low, "{model}");
+    }
+}
+
+#[test]
 fn azure_without_a_model_keeps_the_common_parameters() {
     let config = AzureConfig::new()
         .with_api_base("https://example.openai.azure.com")
@@ -261,7 +333,9 @@ fn request_includes_sampling_options() {
         .with_frequency_penalty(0.5)
         .with_presence_penalty(0.25)
         .with_n(2);
-    let llm = OpenAI::default().with_options(options);
+    let llm = OpenAI::default()
+        .with_model("gpt-4.1")
+        .with_options(options);
 
     let req = request_json(&llm, &[Message::new_human_message("x")], false);
     assert_eq!(req["top_p"], 0.5);
