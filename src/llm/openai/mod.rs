@@ -38,8 +38,9 @@ use models::{model_capabilities, reasoning_effort, Capabilities};
 #[non_exhaustive]
 pub enum OpenAIModel {
     /// Reasoning is off unless [`CallOptions::with_thinking`] turns it on, and always off
-    /// in calls with functions: Chat Completions rejects the two together. Stop words are
-    /// not sent, and temperature and top_p only while reasoning is off.
+    /// in calls with functions: Chat Completions rejects the two together. Stop words and
+    /// the frequency and presence penalties are not sent, and temperature and top_p only
+    /// while reasoning is off.
     Gpt6Luna,
     #[deprecated(note = "retired by OpenAI; use OpenAIModel::Gpt6Luna")]
     Gpt35,
@@ -444,7 +445,8 @@ impl<C: Config> OpenAI<C> {
             .as_ref()
             .is_some_and(|f| !f.is_empty());
         let effort = reasoning_effort(caps, self.options.thinking.as_ref(), has_tools);
-        let sampling = !caps.sampling_needs_no_reasoning || effort == Some(ReasoningEffort::None);
+        let sampling = caps.allows_sampling(effort.as_ref());
+        let penalties = sampling && !caps.no_penalties;
         if let Some(temperature) = self.options.temperature.filter(|_| sampling) {
             request_builder.temperature(temperature);
         }
@@ -461,13 +463,14 @@ impl<C: Config> OpenAI<C> {
         if let Some(seed) = self.options.seed.and_then(|s| i64::try_from(s).ok()) {
             request_builder.seed(seed);
         }
-        if let Some(frequency_penalty) = self.options.frequency_penalty {
+        if let Some(frequency_penalty) = self.options.frequency_penalty.filter(|_| penalties) {
             request_builder.frequency_penalty(frequency_penalty);
         }
-        if let Some(presence_penalty) = self.options.presence_penalty {
+        if let Some(presence_penalty) = self.options.presence_penalty.filter(|_| penalties) {
             request_builder.presence_penalty(presence_penalty);
         }
-        if let Some(n) = self.options.n.and_then(|n| u8::try_from(n).ok()) {
+        let n = self.options.n.filter(|_| !caps.no_n);
+        if let Some(n) = n.and_then(|n| u8::try_from(n).ok()) {
             request_builder.n(n);
         }
         if stream {

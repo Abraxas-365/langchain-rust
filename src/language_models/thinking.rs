@@ -69,8 +69,8 @@ impl ThinkingDisplay {
 #[non_exhaustive]
 pub struct ThinkingConfig {
     /// Whether the model should think. `false` turns thinking off where the provider has
-    /// a switch for it (Ollama, Claude, OpenAI `gpt-6-luna` and `gpt-6-sol`); other OpenAI
-    /// models keep their default.
+    /// a switch for it (Ollama, Claude, and the OpenAI models that accept
+    /// `reasoning_effort: "none"`); other OpenAI models keep their default.
     pub enabled: bool,
     /// Tokens the model may spend thinking (Claude budget-based models; minimum 1024).
     pub budget_tokens: Option<u32>,
