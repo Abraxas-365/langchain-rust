@@ -1,5 +1,4 @@
-//! OpenAI's Responses API: the model reasons and calls functions in the same run, which Chat
-//! Completions (the `OpenAI` client) doesn't allow with GPT-6 models.
+//! An agent on OpenAI's Responses API: the model reasons between its function calls.
 //!
 //! `OPENAI_API_KEY=... cargo run --example llm_openai_responses`
 

@@ -126,6 +126,11 @@ async fn collect(llm: &OpenAIResponses<OpenAIConfig>) -> Vec<Result<LLMEvent, LL
     llm.generate_stream(&messages).collect().await
 }
 
+async fn legacy_stream(llm: &OpenAIResponses<OpenAIConfig>) -> Vec<Result<StreamData, LLMError>> {
+    let messages = [Message::new_human_message("x")];
+    llm.stream(&messages).await.unwrap().collect().await
+}
+
 #[test]
 fn plain_request_is_stateless_and_leaves_reasoning_to_the_model() {
     let req = request_json(
@@ -318,24 +323,62 @@ async fn generate_returns_tool_calls() {
 }
 
 #[tokio::test]
-async fn cut_responses_keep_partial_text_and_fail_without_any() {
+async fn cut_responses_keep_partial_text_but_not_partial_calls() {
+    let mut cut_call = call();
+    cut_call["status"] = json!("incomplete");
+    cut_call["arguments"] = json!("{\"x\":\"");
     let cut = json!({"incomplete_details": {"reason": "max_output_tokens"}});
     for (output, expected) in [
-        (json!([message("par")]), Ok("par")),
-        (json!([reasoning()]), Err("max_output_tokens")),
+        (json!([message("par")]), Some("par")),
+        (json!([reasoning()]), None),
+        (json!([message("par"), cut_call]), None),
     ] {
-        let mut server = mockito::Server::new_async().await;
         let body = response("incomplete", output, cut.clone());
+        let mut server = mockito::Server::new_async().await;
         let _mock = serve(&mut server, body.to_string()).await;
         let result = llm_for(&server).invoke("x").await;
+
+        let mut server = mockito::Server::new_async().await;
+        let event = json!({"type": "response.incomplete", "response": body});
+        let _mock = serve_events(&mut server, &[event]).await;
+        let legacy = legacy_stream(&llm_for(&server)).await.pop().unwrap();
+
         match expected {
-            Ok(text) => assert_eq!(result.unwrap(), text),
-            Err(reason) => {
-                let err = result.unwrap_err().to_string();
-                assert!(err.contains(reason), "{err}");
+            Some(text) => {
+                assert_eq!(result.unwrap(), text);
+                assert_eq!(legacy.unwrap().tokens.unwrap().total_tokens, 57);
+            }
+            None => {
+                for err in [result.unwrap_err(), legacy.unwrap_err()] {
+                    assert!(err.to_string().contains("max_output_tokens"), "{err}");
+                }
             }
         }
     }
+}
+
+#[tokio::test]
+async fn output_items_of_unknown_types_are_skipped() {
+    let output = json!([{"type": "brand_new_item", "id": "x"}, message("Hi")]);
+    let body = response("completed", output, json!({}));
+
+    let mut server = mockito::Server::new_async().await;
+    let _mock = serve(&mut server, body.to_string()).await;
+    assert_eq!(llm_for(&server).invoke("x").await.unwrap(), "Hi");
+
+    let mut server = mockito::Server::new_async().await;
+    let event = json!({"type": "response.completed", "response": body});
+    let _mock = serve_events(&mut server, &[event]).await;
+    let events = collect(&llm_for(&server)).await;
+    assert!(matches!(&events[..], [Ok(LLMEvent::Done(r))] if r.generation == "Hi"));
+}
+
+#[test]
+fn a_tool_message_without_its_call_id_is_an_error() {
+    let mut message = Message::new_tool_message("2", "call_1");
+    message.id = None;
+    let result = OpenAIResponses::default().request(&[message], false);
+    assert!(result.unwrap_err().to_string().contains("tool message"));
 }
 
 #[tokio::test]
@@ -416,6 +459,10 @@ async fn a_stream_that_stops_early_is_an_error() {
     let events = collect(&llm_for(&server)).await;
     assert!(matches!(&events[0], Ok(LLMEvent::Text(t)) if t == "Hi"));
     assert!(events[1].is_err());
+
+    let chunks = legacy_stream(&llm_for(&server)).await;
+    assert_eq!(chunks[0].as_ref().unwrap().content, "Hi");
+    assert!(chunks[1].is_err());
 }
 
 #[tokio::test]
@@ -461,13 +508,11 @@ async fn legacy_stream_yields_text_then_usage() {
     )
     .await;
 
-    let chunks: Vec<StreamData> = llm_for(&server)
-        .stream(&[Message::new_human_message("x")])
+    let chunks: Vec<StreamData> = legacy_stream(&llm_for(&server))
         .await
-        .unwrap()
+        .into_iter()
         .map(Result::unwrap)
-        .collect()
-        .await;
+        .collect();
     let text: String = chunks.iter().map(|c| c.content.as_str()).collect();
     assert_eq!(text, "a b");
     assert_eq!(chunks[0].value["type"], "response.output_text.delta");

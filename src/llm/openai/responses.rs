@@ -7,15 +7,17 @@ use async_openai::{
         CreateResponse, EasyInputContent, EasyInputMessage, FunctionCallOutput,
         FunctionCallOutputItemParam, FunctionTool, FunctionToolCall, IncludeEnum, InputContent,
         InputImageContent, InputItem, InputParam, InputTextContent, Item, OutputItem,
-        OutputMessageContent, Reasoning, ReasoningEffort, ReasoningItem, ReasoningSummary,
-        Response, ResponseFormatJsonSchema, ResponseStreamEvent, ResponseTextParam, ResponseUsage,
-        Role, Status, SummaryPart, SummaryTextContent, TextResponseFormatConfiguration, Tool,
-        ToolChoiceFunction, ToolChoiceOptions, ToolChoiceParam,
+        OutputMessageContent, OutputStatus, Reasoning, ReasoningEffort, ReasoningItem,
+        ReasoningSummary, Response, ResponseFormatJsonSchema, ResponseStreamEvent,
+        ResponseTextParam, ResponseUsage, Role, Status, SummaryPart, SummaryTextContent,
+        TextResponseFormatConfiguration, Tool, ToolChoiceFunction, ToolChoiceOptions,
+        ToolChoiceParam,
     },
     Client,
 };
 use async_trait::async_trait;
 use futures::{Stream, StreamExt};
+use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 use super::{
@@ -39,9 +41,9 @@ const MIN_OUTPUT_TOKENS: u32 = 16;
 
 /// OpenAI models through the [Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses).
 ///
-/// Unlike Chat Completions, which [`OpenAI`](super::OpenAI) uses, it lets GPT-5 and GPT-6
-/// models reason and call functions in the same request, and some models call functions only
-/// through it. OpenAI-compatible servers often have just Chat Completions.
+/// Models can reason and call functions in the same request. For servers that only have Chat
+/// Completions, use [`OpenAI`](super::OpenAI). [`AzureConfig`](super::AzureConfig) doesn't work
+/// here: it builds per-deployment URLs, which don't serve this API.
 ///
 /// ```rust,no_run
 /// use langchain_rust::{
@@ -61,12 +63,13 @@ const MIN_OUTPUT_TOKENS: u32 = 16;
 /// ```
 ///
 /// - The model reasons by its own default unless [`CallOptions::with_thinking`] says
-///   otherwise. [`ThinkingDisplay::Summarized`] asks for a summary of the reasoning.
+///   otherwise. [`ThinkingConfig::disabled`] has no effect on models that always reason.
+///   [`ThinkingDisplay::Summarized`] asks for a summary of the reasoning.
 /// - Responses are not stored at OpenAI. The reasoning comes back encrypted in
 ///   [`GenerateResult::thinking`]; messages that carry it let the model go on from it, which
 ///   the agents do between tool calls.
 /// - `max_tokens` covers reasoning and answer together, and is at least 16. A response that
-///   spends it all before answering is an error.
+///   spends it all before answering, or in the middle of a function call, is an error.
 /// - The API has no stop words, `seed`, `n` or penalties, so those options are not sent.
 ///   `temperature` and `top_p` are left out while the model reasons.
 /// - A `streaming_func` gets the text as it arrives.
@@ -143,7 +146,13 @@ impl<C: Config + Clone + Send + Sync + 'static> OpenAIResponses<C> {
         let Some(func) = &self.options.streaming_func else {
             let request = self.request(messages, false)?;
             let client = Client::with_config(self.config.clone());
-            return result_from_response(client.responses().create(request).await?);
+            let response = match client.responses().create(request).await {
+                Err(OpenAIError::JSONDeserialize(error, body)) => {
+                    without_unknown_items(error, body, "/output")?
+                }
+                response => response?,
+            };
+            return result_from_response(response);
         };
         let mut events = self.events(messages);
         while let Some(event) = events.next().await {
@@ -214,10 +223,29 @@ impl<C: Config + Clone + Send + Sync + 'static> LLM for OpenAIResponses<C> {
     ) -> Result<Pin<Box<dyn Stream<Item = Result<StreamData, LLMError>> + Send>>, LLMError> {
         let request = self.request(messages, true)?;
         let client = Client::with_config(self.config.clone());
-        let stream = client.responses().create_stream(request).await?;
-        Ok(Box::pin(stream.filter_map(|event| async move {
-            stream_data(event).transpose()
-        })))
+        let mut stream = client.responses().create_stream(request).await?;
+        Ok(Box::pin(async_stream::try_stream! {
+            while let Some(event) = stream.next().await {
+                let Some(event) = known_event(event)? else { continue };
+                let value = serde_json::to_value(&event)?;
+                match event {
+                    ResponseStreamEvent::ResponseOutputTextDelta(e) => {
+                        yield StreamData::new(value, None, e.delta);
+                    }
+                    ResponseStreamEvent::ResponseRefusalDelta(e) => {
+                        yield StreamData::new(value, None, e.delta);
+                    }
+                    event => {
+                        if let Some(response) = final_response(event)? {
+                            let result = result_from_response(response)?;
+                            yield StreamData::new(value, result.tokens, "");
+                            return;
+                        }
+                    }
+                }
+            }
+            Err(unfinished_stream())?;
+        }))
     }
 
     fn generate_stream<'a>(&'a self, messages: &'a [Message]) -> LLMEventStream<'a> {
@@ -237,25 +265,39 @@ fn unfinished_stream() -> LLMError {
 fn known_event(
     event: Result<ResponseStreamEvent, OpenAIError>,
 ) -> Result<Option<ResponseStreamEvent>, LLMError> {
-    const NEEDED: [&str; 6] = [
-        "response.output_text.delta",
-        "response.refusal.delta",
-        "response.completed",
-        "response.incomplete",
-        "response.failed",
-        "error",
-    ];
-    match event {
-        Ok(event) => Ok(Some(event)),
-        Err(OpenAIError::JSONDeserialize(error, body)) => {
-            let value: Value = serde_json::from_str(&body).unwrap_or_default();
-            match value["type"].as_str() {
-                Some(kind) if !NEEDED.contains(&kind) => Ok(None),
-                _ => Err(OpenAIError::JSONDeserialize(error, body).into()),
-            }
+    let (error, body) = match event {
+        Err(OpenAIError::JSONDeserialize(error, body)) => (error, body),
+        event => return Ok(Some(event?)),
+    };
+    let value: Value = serde_json::from_str(&body).unwrap_or_default();
+    match value["type"].as_str() {
+        Some("response.completed" | "response.incomplete" | "response.failed") => {
+            without_unknown_items(error, body, "/response/output").map(Some)
         }
-        Err(error) => Err(error.into()),
+        None | Some("response.output_text.delta" | "response.refusal.delta" | "error") => {
+            Err(OpenAIError::JSONDeserialize(error, body).into())
+        }
+        Some(_) => Ok(None),
     }
+}
+
+/// Reads a `body` that failed with `error` again, leaving out the output items that this
+/// client doesn't use: async-openai rejects the whole response for one of an unknown type.
+fn without_unknown_items<T: DeserializeOwned>(
+    error: serde_json::Error,
+    body: String,
+    output: &str,
+) -> Result<T, LLMError> {
+    let mut value: Value = serde_json::from_str(&body).unwrap_or_default();
+    if let Some(items) = value.pointer_mut(output).and_then(Value::as_array_mut) {
+        items.retain(|item| {
+            matches!(
+                item["type"].as_str(),
+                Some("message" | "reasoning" | "function_call")
+            )
+        });
+    }
+    serde_json::from_value(value).map_err(|_| OpenAIError::JSONDeserialize(error, body).into())
 }
 
 /// The response of an event that ends the stream, `None` for the others.
@@ -270,29 +312,6 @@ fn final_response(event: ResponseStreamEvent) -> Result<Option<Response>, LLMErr
         ))),
         _ => Ok(None),
     }
-}
-
-fn stream_data(
-    event: Result<ResponseStreamEvent, OpenAIError>,
-) -> Result<Option<StreamData>, LLMError> {
-    let Some(event) = known_event(event)? else {
-        return Ok(None);
-    };
-    let text = match &event {
-        ResponseStreamEvent::ResponseOutputTextDelta(e) => Some(e.delta.clone()),
-        ResponseStreamEvent::ResponseRefusalDelta(e) => Some(e.delta.clone()),
-        _ => None,
-    };
-    if let Some(text) = text {
-        return Ok(Some(StreamData::new(
-            serde_json::to_value(event)?,
-            None,
-            text,
-        )));
-    }
-    let value = serde_json::to_value(&event)?;
-    Ok(final_response(event)?
-        .map(|response| StreamData::new(value, response.usage.as_ref().map(token_usage), "")))
 }
 
 fn failure(response: &Response) -> LLMError {
@@ -323,6 +342,7 @@ fn result_from_response(response: Response) -> Result<GenerateResult, LLMError> 
     let mut text = String::new();
     let mut calls = Vec::new();
     let mut thinking = Vec::new();
+    let mut cut_call = false;
     for item in response.output {
         match item {
             OutputItem::Message(message) => {
@@ -334,19 +354,21 @@ fn result_from_response(response: Response) -> Result<GenerateResult, LLMError> 
                 }
             }
             OutputItem::FunctionCall(call) => {
+                cut_call |= matches!(call.status, Some(OutputStatus::Incomplete));
                 calls.push(ToolCall::new(call.call_id, call.name, call.arguments));
             }
             OutputItem::Reasoning(item) => thinking.extend(thinking_block(item)),
             _ => {}
         }
     }
-    if let Some(details) = response.incomplete_details {
-        if text.is_empty() && calls.is_empty() {
-            return Err(LLMError::OtherError(format!(
-                "OpenAI response ended before any answer: {}",
-                details.reason
-            )));
-        }
+    let unanswered = text.is_empty() && calls.is_empty();
+    if matches!(response.status, Status::Incomplete) && (cut_call || unanswered) {
+        let reason = response
+            .incomplete_details
+            .map_or("no reason given".into(), |details| details.reason);
+        return Err(LLMError::OtherError(format!(
+            "OpenAI response ended before its answer was complete: {reason}"
+        )));
     }
     Ok(GenerateResult {
         tokens: response.usage.as_ref().map(token_usage),
@@ -467,7 +489,7 @@ fn input_items(messages: &[Message]) -> Result<Vec<InputItem>, LLMError> {
             }
             MessageType::ToolMessage => items.push(InputItem::Item(Item::FunctionCallOutput(
                 FunctionCallOutputItemParam {
-                    call_id: m.id.clone(),
+                    call_id: Some(call_id(m)?),
                     output: FunctionCallOutput::Text(m.content.clone()),
                     id: None,
                     status: None,
@@ -479,6 +501,12 @@ fn input_items(messages: &[Message]) -> Result<Vec<InputItem>, LLMError> {
         }
     }
     Ok(items)
+}
+
+fn call_id(message: &Message) -> Result<String, LLMError> {
+    message.id.clone().ok_or_else(|| {
+        LLMError::OtherError("a tool message needs the id of the call it answers".into())
+    })
 }
 
 fn user_content(message: &Message) -> Result<EasyInputContent, LLMError> {

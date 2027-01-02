@@ -79,7 +79,7 @@ impl Into<String> for OpenAIModel {
 /// OpenAI models, and any OpenAI-compatible server, through the Chat Completions API.
 ///
 /// Options that an OpenAI model rejects are left out of the request. [`OpenAIResponses`] uses
-/// the newer Responses API, which some models need to call functions.
+/// the Responses API, where models can also call functions while they reason.
 #[derive(Clone)]
 pub struct OpenAI<C: Config> {
     config: C,
