@@ -37,6 +37,7 @@ rmcp = { version = "3.11", optional = true, default-features = false, features =
 async-openai = { version = "0.43", default-features = false, features = [
     "native-tls",
     "chat-completion",
+    "responses",
     "embedding",
     "audio",
 ] }

@@ -20,6 +20,7 @@ This is the Rust language implementation of [LangChain](https://github.com/langc
 - LLMs
 
   - [x] [OpenAi](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/llm_openai.rs)
+  - [x] [OpenAi Responses API](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/llm_openai_responses.rs)
   - [x] [Azure OpenAi](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/llm_azure_open_ai.rs)
   - [x] [Ollama](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/llm_ollama.rs)
   - [x] [Anthropic Claude](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/llm_anthropic_claude.rs)

@@ -126,6 +126,14 @@ pub enum ThinkingBlock {
     /// Reasoning the provider encrypted (Anthropic `redacted_thinking`). Opaque; only
     /// useful to send back.
     Redacted { data: String },
+    /// A reasoning item of OpenAI's Responses API: encrypted, with a summary when one was
+    /// asked for. Sending it back lets the model go on from it after a tool call.
+    Encrypted {
+        id: String,
+        #[serde(default)]
+        summary: String,
+        data: String,
+    },
 }
 
 impl ThinkingBlock {
@@ -141,6 +149,7 @@ impl ThinkingBlock {
     pub fn thinking_text(&self) -> &str {
         match self {
             ThinkingBlock::Thinking { thinking, .. } => thinking,
+            ThinkingBlock::Encrypted { summary, .. } => summary,
             ThinkingBlock::Redacted { .. } => "",
         }
     }

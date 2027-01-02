@@ -89,11 +89,15 @@ pub(crate) fn reasoning_effort(
         return None;
     }
     let config = config.filter(|config| config.enabled)?;
-    Some(match config.effort? {
+    config.effort.map(effort_param)
+}
+
+pub(crate) fn effort_param(effort: ThinkingEffort) -> ReasoningEffort {
+    match effort {
         ThinkingEffort::Low => ReasoningEffort::Low,
         ThinkingEffort::Medium => ReasoningEffort::Medium,
         ThinkingEffort::High => ReasoningEffort::High,
         ThinkingEffort::XHigh => ReasoningEffort::Xhigh,
         ThinkingEffort::Max => ReasoningEffort::Max,
-    })
+    }
 }

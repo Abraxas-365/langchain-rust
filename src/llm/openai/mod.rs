@@ -10,8 +10,7 @@ use async_openai::types::chat::{
     ChatCompletionRequestUserMessageContent, ChatCompletionRequestUserMessageContentPart,
     ChatCompletionStreamOptions, ChatCompletionToolChoiceOption, ChatCompletionTools,
     CompletionUsage, CreateChatCompletionRequest, CreateChatCompletionRequestArgs,
-    CreateChatCompletionStreamResponse, ImageDetail, ImageUrl, ReasoningEffort, ResponseFormat,
-    StopConfiguration,
+    CreateChatCompletionStreamResponse, ImageDetail, ImageUrl, ResponseFormat, StopConfiguration,
 };
 use async_openai::{error::OpenAIError, Client};
 use async_trait::async_trait;
@@ -33,14 +32,17 @@ use crate::{
 mod models;
 use models::{model_capabilities, reasoning_effort, Capabilities};
 
+mod responses;
+pub use responses::OpenAIResponses;
+
 /// OpenAI model IDs. Any other ID can be passed to [`OpenAI::with_model`] as a string.
 #[derive(Clone)]
 #[non_exhaustive]
 pub enum OpenAIModel {
-    /// Reasoning is off unless [`CallOptions::with_thinking`] turns it on, and always off
-    /// in calls with functions: Chat Completions rejects the two together. Stop words and
-    /// the frequency and presence penalties are not sent, and temperature and top_p only
-    /// while reasoning is off.
+    /// With [`OpenAI`], reasoning is off unless [`CallOptions::with_thinking`] turns it on,
+    /// and always off in calls with functions, because Chat Completions rejects the two
+    /// together; [`OpenAIResponses`] can do both. Stop words and the frequency and presence
+    /// penalties are not sent, and temperature and top_p only while reasoning is off.
     Gpt6Luna,
     #[deprecated(note = "retired by OpenAI; use OpenAIModel::Gpt6Luna")]
     Gpt35,
@@ -74,6 +76,10 @@ impl Into<String> for OpenAIModel {
     }
 }
 
+/// OpenAI models, and any OpenAI-compatible server, through the Chat Completions API.
+///
+/// Options that an OpenAI model rejects are left out of the request. [`OpenAIResponses`] uses
+/// the Responses API, where models can also call functions while they reason.
 #[derive(Clone)]
 pub struct OpenAI<C: Config> {
     config: C,
