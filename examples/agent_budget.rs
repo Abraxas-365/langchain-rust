@@ -40,9 +40,16 @@ async fn main() {
             cache_write_tokens: total.cache_creation_tokens.into(),
             output_tokens: total.completion_tokens.into(),
         };
-        let spent = price.cost_usage(&usage);
-        println!("spent ${spent:.6} of ${CAP_USD}");
-        spent < CAP_USD
+        match price.cost_usage(&usage) {
+            Ok(spent) => {
+                println!("spent ${spent:.6} of ${CAP_USD}");
+                spent < CAP_USD
+            }
+            Err(e) => {
+                println!("can't price the run: {e}");
+                false
+            }
+        }
     });
 
     match executor
