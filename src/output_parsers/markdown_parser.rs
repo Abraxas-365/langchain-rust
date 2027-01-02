@@ -10,7 +10,9 @@ pub struct MarkdownParser {
 impl MarkdownParser {
     pub fn new() -> Self {
         Self {
-            expresion: r"```(?:\w+)?\s*([\s\S]+?)\s*```".to_string(),
+            // A language name alone on the fence line can hold more than word
+            // characters, like c++, c# or objective-c.
+            expresion: r"```(?:\w[\w+#.-]*[^\S\n]*\n|\w*)\s*([\s\S]+?)\s*```".to_string(),
             trim: false,
         }
     }
@@ -72,6 +74,35 @@ fn main() {
 }"#;
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), correct);
+    }
+
+    #[tokio::test]
+    async fn markdown_parser_drops_the_whole_language_name() {
+        for lang in ["", "rust", "c++", "c#", "objective-c", "asp.net", "c++  "] {
+            for newline in ["\n", "\r\n", "\n\n"] {
+                let markdown = format!("Here:\n```{lang}{newline}int x = 1;{newline}```\nDone");
+                assert_eq!(
+                    MarkdownParser::new().parse(&markdown).await.unwrap(),
+                    "int x = 1;",
+                    "{markdown:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn markdown_parser_keeps_reading_other_blocks() {
+        for (markdown, code) in [
+            ("```json {\"a\": 1}```", "{\"a\": 1}"),
+            (
+                "```json {\"a\": 1,\n\"b\": 2}\n```",
+                "{\"a\": 1,\n\"b\": 2}",
+            ),
+            ("```{\n  \"a\": 1\n}\n```", "{\n  \"a\": 1\n}"),
+            ("- Run:\n  ```bash\n  ls\n  ```", "ls"),
+        ] {
+            assert_eq!(MarkdownParser::new().parse(markdown).await.unwrap(), code);
+        }
     }
 
     #[tokio::test]
