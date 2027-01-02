@@ -1,3 +1,5 @@
+#![allow(deprecated)]
+
 use std::{error::Error, sync::Arc};
 
 use async_openai::types::audio::CreateSpeechRequestArgs;
@@ -11,6 +13,12 @@ use serde_json::Value;
 
 use crate::tools::{SpeechStorage, Tool};
 
+/// Text to speech through the OpenAI Speech API (`/v1/audio/speech`).
+///
+/// OpenAI shuts down the models of that API on 2027-01-06, and their replacement only works
+/// with the Realtime API, which this tool doesn't support. Servers with a compatible speech
+/// endpoint can be used through [`OpenAIConfig::with_api_base`] and [`SpeechModel::Other`].
+#[deprecated(note = "OpenAI shuts down its Speech API models on 2027-01-06")]
 #[derive(Clone)]
 pub struct Text2SpeechOpenAI<C: Config> {
     config: C,

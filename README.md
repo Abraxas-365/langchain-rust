@@ -104,7 +104,7 @@ This is the Rust language implementation of [LangChain](https://github.com/langc
   - [x] [upAPI web search](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/upapi_search.rs)
   - [x] [Wolfram/Math](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/wolfram_tool.rs)
   - [x] Command line
-  - [x] [Text2Speech](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/speech2text_openai.rs)
+  - [x] [Text2Speech](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/speech2text_openai.rs) (deprecated: OpenAI shuts down its Speech API models on 2027-01-06)
   - [x] Wikipedia
   - [x] [Perplexity web search](https://github.com/Abraxas-365/langchain-rust/blob/main/examples/perplexity_search.rs)
 

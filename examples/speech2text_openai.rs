@@ -1,3 +1,7 @@
+// OpenAI shuts down its Speech API models on 2027-01-06. Other servers with a compatible
+// speech endpoint keep working: set OPENAI_BASE_URL and pick a model with `with_model`.
+#![allow(deprecated)]
+
 use async_trait::async_trait;
 use langchain_rust::tools::{SpeechStorage, Text2SpeechOpenAI, Tool};
 
